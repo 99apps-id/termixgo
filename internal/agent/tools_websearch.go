@@ -72,9 +72,14 @@ var (
 // browser-like agent and rejects some empty ones, so the header is explicit.
 const webSearchUserAgent = "Mozilla/5.0 (compatible; Termixgo/0.1; +https://github.com/99apps-id/termixgo)"
 
-// webSearchTimeout bounds one search attempt. Discovery should be quick; the
-// fetch tool remains for reading whatever the search finds.
-const webSearchTimeout = 15 * time.Second
+// webSearchTimeout bounds one whole search across every source. Discovery
+// should be quick; the fetch tool remains for reading whatever the search finds.
+const webSearchTimeout = 30 * time.Second
+
+// webSearchSourceTimeout bounds one source. Without it a source whose
+// connection hangs spends the whole search on itself, and the sources behind
+// it, which are the fallback for exactly that case, never get a turn.
+const webSearchSourceTimeout = 14 * time.Second
 
 // webSearchTool searches the web and returns titles, URLs and snippets. It
 // answers "what changed recently" where web_fetch only reads a known page.
@@ -316,7 +321,9 @@ func searchWeb(ctx context.Context, query string, providers []searchProvider) ([
 	var firstErr error
 	reachable := false
 	for _, provider := range providers {
-		results, err := provider.run(ctx, query)
+		sourceCtx, cancel := context.WithTimeout(ctx, webSearchSourceTimeout)
+		results, err := provider.run(sourceCtx, query)
+		cancel()
 		// A provider that answered, even with no results or a bad HTTP status,
 		// proves the network works. Only a DNS or connect failure leaves the
 		// question of "nothing found" against "offline" open.

@@ -6,6 +6,19 @@ All notable changes to Termixgo are recorded here. The format follows
 
 ## Unreleased
 
+## 0.2.15 - 2026-12-04
+
+### Added
+
+- **Channel peer identification and chat history tools.** `list_channel_chats`
+  and `read_channel_history` let the operator's agent inspect every Telegram and
+  WhatsApp conversation across admin, guest, group, and pending-pairing peers,
+  including phone numbers, sender IDs, alternate WhatsApp `@lid`/phone JIDs,
+  names, and participants. Structured `ChannelMeta` is persisted on channel
+  sessions, and the system prompt's `CALLER PROFILE` now carries the caller's
+  sender ID, phone number, chat ID, and chat title. Guests are denied access to
+  both history tools.
+
 ### Changed
 
 - **Client identities follow the latest releases.** Claude Code moves to 2.1.336
@@ -27,9 +40,29 @@ All notable changes to Termixgo are recorded here. The format follows
 
 ### Fixed
 
-- **Copilot Claude Haiku 4.5.** The request no longer carries `output_config.effort`,
-  which Copilot refuses for that model with 400, as the direct Claude route
-  already left it out.
+- **DoH fallback for `web_fetch` and `web_search`.** `dohnet` lowers the TLS
+  handshake timeout to 8s, retries GET/HEAD requests over DoH on handshake
+  timeouts, Windows connection resets (`forcibly closed`), broken pipes, and
+  I/O timeouts, remembers hosts rescued by DoH for 10 minutes, and adds
+  `WithPinned` so hosts verified public over DoH (behind DNS64 or ISP hijacks)
+  stay pinned to DoH across redirects. `web_search` bounds each source to 14s
+  inside a 30s total budget so one stalled source cannot starve fallbacks.
+  Search-engine reader refusals in `web_fetch` now run before DNS lookup.
+- **Telegram and WhatsApp channel reliability.** `DMPolicyPairing` now honors
+  `AllowFrom`; `PairingStore` reloads on-disk approvals across processes and
+  separates WhatsApp `@lid` and phone JIDs; both bots support live policy
+  reloads and invoke inbound hooks on image/PDF documents; Telegram decodes
+  full display names and group titles, guards inline callback data to 64 bytes,
+  and stops prefixing every informational log line with `"error: "`; WhatsApp
+  adds inbound panic recovery, `@c.us` normalization, LID-safe language
+  detection, and bounded send timeouts. Channel history loads by session file
+  stem (`FileKey`) and rejects free-text digits in `ExtractWhatsAppPhone`.
+- **Lenient skill frontmatter parsing.** Third-party `SKILL.md` files with an
+  unquoted colon in `description` no longer fail `skill.Discover` and drop
+  every skill, including builtins; real YAML syntax errors are still reported.
+- **Per-model ceilings and Claude Haiku 4.5.** Restored per-model output
+  ceilings and classic thinking for Haiku 4.5; Copilot Claude Haiku 4.5 no
+  longer sends `output_config.effort`, which Copilot rejects with 400.
 - **Dead Copilot models.** `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.6-terra`,
   `gemini-3.6-flash` and `gemini-3.5-flash` answer "deprecated and no longer
   available" and are no longer offered.

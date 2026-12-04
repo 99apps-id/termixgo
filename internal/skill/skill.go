@@ -193,9 +193,59 @@ func Parse(data []byte) (Frontmatter, string, error) {
 	body := strings.TrimPrefix(rest[end+1+len(delimiter):], "\n")
 	var frontmatter Frontmatter
 	if err := yaml.Unmarshal([]byte(header), &frontmatter); err != nil {
+		// Third-party skills routinely write an unquoted description with a
+		// colon in it ("Triggers on: ..."), which strict YAML rejects. One such
+		// file must not make Discover fail, because the callers drop the whole
+		// skill list on an error and every skill, builtin ones included, would
+		// vanish without a message. Only that one error is recovered: a typo such
+		// as an unclosed bracket is still reported to the author.
+		if strings.Contains(err.Error(), "mapping values are not allowed") {
+			if lenient, ok := parseLenient(header); ok {
+				return lenient, body, nil
+			}
+		}
 		return Frontmatter{}, body, fmt.Errorf("parse frontmatter: %w", err)
 	}
 	return frontmatter, body, nil
+}
+
+// parseLenient reads the two keys a skill needs from a header that is not
+// valid YAML: a top-level "name:" or "description:" line, with indented lines
+// below it folded into the value. It reports false when neither key is there.
+func parseLenient(header string) (Frontmatter, bool) {
+	values := map[string]string{}
+	current := ""
+	for _, line := range strings.Split(header, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			if current != "" {
+				values[current] = strings.TrimSpace(values[current] + " " + trimmed)
+			}
+			continue
+		}
+		current = ""
+		key, value, found := strings.Cut(line, ":")
+		key = strings.TrimSpace(key)
+		if !found || (key != "name" && key != "description") {
+			continue
+		}
+		current = key
+		values[key] = unquote(strings.TrimSpace(value))
+	}
+	if values["name"] == "" && values["description"] == "" {
+		return Frontmatter{}, false
+	}
+	return Frontmatter{Name: values["name"], Description: values["description"]}, true
+}
+
+func unquote(value string) string {
+	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+		return value[1 : len(value)-1]
+	}
+	return value
 }
 
 func fromFolder(root, scope string) ([]Skill, error) {

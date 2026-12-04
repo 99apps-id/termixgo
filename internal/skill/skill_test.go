@@ -135,6 +135,7 @@ func TestNormalizeName(t *testing.T) {
 }
 
 func TestCreateRejectsDuplicate(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
 	workspace := t.TempDir()
 	if _, err := Create(workspace, "my skill", "Does things."); err != nil {
 		t.Fatalf("Create: %v", err)

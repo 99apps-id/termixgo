@@ -227,12 +227,15 @@ func DialDoHOnly(ctx context.Context, network, addr string) (net.Conn, error) {
 
 func newWebTransport(dial func(context.Context, string, string) (net.Conn, error), tune func(*http.Transport)) *http.Transport {
 	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           dial,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          16,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   15 * time.Second,
+		Proxy:             http.ProxyFromEnvironment,
+		DialContext:       dial,
+		ForceAttemptHTTP2: true,
+		MaxIdleConns:      16,
+		IdleConnTimeout:   90 * time.Second,
+		// Short enough that the DoH retry still fits in the caller's budget: a
+		// route that accepts the TCP connection and then never answers the TLS
+		// hello would otherwise spend a whole search or fetch on one wait.
+		TLSHandshakeTimeout:   8 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	if tune != nil {
@@ -290,6 +293,23 @@ func IsDNSFailure(err error) bool {
 	return false
 }
 
+// pinnedKey marks a context whose requests must resolve over DoH only.
+type pinnedKey struct{}
+
+// WithPinned returns a context whose requests, redirects included, are sent
+// through the DoH-only transport. A caller that accepted a host on the strength
+// of a DoH answer uses it so the connection cannot then be steered elsewhere by
+// a different answer from the system resolver.
+func WithPinned(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pinnedKey{}, true)
+}
+
+// IsPinned reports whether ctx came from WithPinned.
+func IsPinned(ctx context.Context) bool {
+	pinned, _ := ctx.Value(pinnedKey{}).(bool)
+	return pinned
+}
+
 // retryTransport redoes a failed request once through a transport that
 // resolves over DoH. The first error is the one returned when the retry fails
 // too, so the operator sees what their own network did.
@@ -306,6 +326,21 @@ func NewTransport(tune func(*http.Transport)) http.RoundTripper {
 }
 
 func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if IsPinned(request.Context()) {
+		return t.pinned.RoundTrip(request)
+	}
+	host := strings.ToLower(request.URL.Hostname())
+	// A host whose system answer was just proved wrong goes straight to DoH, so
+	// each request does not pay again for the route that is known to fail (a
+	// block page can hold a handshake for the full timeout). Only a request
+	// with no body takes the shortcut, since a failed attempt would otherwise
+	// have consumed the body the system route needs.
+	if (request.Body == nil || request.Body == http.NoBody) && knownBadHost(host) {
+		if response, err := t.pinned.RoundTrip(request); err == nil {
+			return response, nil
+		}
+		forgetBadHost(host)
+	}
 	response, err := t.base.RoundTrip(request)
 	if err == nil || !retryViaDoH(request, err) {
 		return response, err
@@ -323,7 +358,44 @@ func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error
 	if retryErr != nil {
 		return nil, err
 	}
+	markBadHost(host)
 	return retried, nil
+}
+
+// badHostTTL is how long a host stays on the DoH route after its system answer
+// failed and the DoH one worked. It is short because the cause (a block page, a
+// poisoned cache) can be cleared by the network at any time.
+const badHostTTL = 10 * time.Minute
+
+var (
+	badHostMu sync.Mutex
+	badHosts  = map[string]time.Time{}
+)
+
+func markBadHost(host string) {
+	if host == "" {
+		return
+	}
+	badHostMu.Lock()
+	defer badHostMu.Unlock()
+	badHosts[host] = time.Now().Add(badHostTTL)
+}
+
+func forgetBadHost(host string) {
+	badHostMu.Lock()
+	defer badHostMu.Unlock()
+	delete(badHosts, host)
+}
+
+func knownBadHost(host string) bool {
+	badHostMu.Lock()
+	defer badHostMu.Unlock()
+	expires, ok := badHosts[host]
+	if ok && !time.Now().Before(expires) {
+		delete(badHosts, host)
+		return false
+	}
+	return ok
 }
 
 // retryViaDoH reports whether a failure looks like the system resolver handed
@@ -335,12 +407,12 @@ func retryViaDoH(request *http.Request, err error) bool {
 	if request.Context().Err() != nil || net.ParseIP(request.URL.Hostname()) != nil || IsDNSFailure(err) {
 		return false
 	}
-	needles := []string{"x509:", "certificate", "tls:", "dial tcp"}
+	needles := []string{"x509:", "certificate", "tls:", "dial tcp", "handshake timeout"}
 	if request.Body == nil || request.Body == http.NoBody {
 		if request.Method != http.MethodGet && request.Method != http.MethodHead {
 			return false
 		}
-		needles = append(needles, "remote error", "eof", "connection reset")
+		needles = append(needles, "remote error", "eof", "connection reset", "forcibly closed", "broken pipe", "i/o timeout", "awaiting response headers")
 	} else if request.GetBody == nil {
 		return false
 	}

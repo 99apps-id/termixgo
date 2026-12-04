@@ -584,7 +584,7 @@ func (a *App) startTelegramAccount(name string) error {
 
 	key := channel.AccountID{Channel: config.ChannelTelegram, Account: name}
 	bot.Log = func(line string) {
-		a.setChannelStatus(key, "error: "+line)
+		a.setChannelStatus(key, line)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

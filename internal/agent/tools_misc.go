@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/99apps-id/termixgo/internal/config"
+	"github.com/99apps-id/termixgo/internal/dohnet"
 	"github.com/99apps-id/termixgo/internal/proc"
 	"github.com/99apps-id/termixgo/internal/skill"
 )
@@ -849,7 +850,7 @@ func isPrivateHost(host string) bool {
 	if trimmed == "" {
 		return false
 	}
-	if strings.EqualFold(trimmed, "localhost") || strings.HasSuffix(trimmed, ".localhost") || strings.HasSuffix(trimmed, ".local") || strings.HasSuffix(trimmed, ".internal") {
+	if isPrivateName(trimmed) {
 		return true
 	}
 	if ip := net.ParseIP(strings.Trim(trimmed, "[]")); ip != nil {
@@ -863,6 +864,40 @@ func isPrivateHost(host string) bool {
 		}
 	}
 	return false
+}
+
+// isPrivateName reports the names that are local by their spelling, whatever
+// any resolver says about them.
+func isPrivateName(lowered string) bool {
+	return lowered == "localhost" || strings.HasSuffix(lowered, ".localhost") || strings.HasSuffix(lowered, ".local") || strings.HasSuffix(lowered, ".internal")
+}
+
+// publicOverDoH is the second opinion asked when the system resolver put a
+// public name on a private address, which is what DNS64, a captive portal or a
+// split-horizon override does. It is true only when DoH answers and every
+// address it gives is public. A name spelled as local, a literal address and a
+// name DoH does not know keep the system verdict.
+//
+// Accepting the host on this answer is only safe if the connection then uses
+// the same answer, so the caller must send the request through
+// dohnet.WithPinned. Otherwise a resolver that answers differently to the
+// system and to DoH could steer the connection to the private address.
+func publicOverDoH(ctx context.Context, host string) bool {
+	trimmed := strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]"))
+	if trimmed == "" || isPrivateName(trimmed) || net.ParseIP(trimmed) != nil {
+		return false
+	}
+	ips, err := dohnet.Resolve(ctx, trimmed)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, raw := range ips {
+		ip := net.ParseIP(raw)
+		if ip == nil || ip.IsLoopback() || ip.IsPrivate() || !ip.IsGlobalUnicast() || isBlockedIP(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 // isSearchEngineURL reports a search-engine results page. Routing one
@@ -911,7 +946,10 @@ var fetchClient = &http.Client{
 		// operator's LAN. With the opt-in the operator already allowed
 		// private reads, and a local docs server that redirects is ordinary.
 		if !allowPrivateFetch() && isPrivateHost(request.URL.Hostname()) {
-			return fmt.Errorf("%w: %s", errBlockedRedirect, request.URL.Hostname())
+			// Only a fetch already pinned to DoH may take DoH's word for a hop.
+			if !dohnet.IsPinned(request.Context()) || !publicOverDoH(request.Context(), request.URL.Hostname()) {
+				return fmt.Errorf("%w: %s", errBlockedRedirect, request.URL.Hostname())
+			}
 		}
 		return nil
 	},
@@ -955,12 +993,20 @@ func (t *webFetchTool) fetch(ctx context.Context, env *Env, args map[string]any)
 	if isBlockedHost(parsed.Hostname()) {
 		return Result{Output: "That host is a link-local or cloud metadata address, which the agent does not fetch.", IsError: true}, nil
 	}
-	if !allowPrivateFetch() && isPrivateHost(parsed.Hostname()) {
-		return Result{Output: "That host is a private or loopback address. The agent fetches public URLs; set TERMIXGO_ALLOW_PRIVATE_FETCH=1 to let it read a private host you run.", IsError: true}, nil
-	}
+	// Decided from the URL alone, so it runs before the host check below: that
+	// check resolves the name, and the refusal must not depend on the network.
 	forcedReader := argBool(args, "reader", false)
 	if forcedReader && isSearchEngineURL(parsed) {
 		return Result{Output: "That is a search-engine results page, which the reader cannot render (403). Use web_search with the query instead of fetching the search URL.", IsError: true}, nil
+	}
+	if !allowPrivateFetch() && isPrivateHost(parsed.Hostname()) {
+		// The system resolver may be the one at fault (DNS64 puts public sites on
+		// private addresses), so DoH gets a say. If it overrules, the whole
+		// fetch, redirects included, is pinned to what DoH answered.
+		if !publicOverDoH(ctx, parsed.Hostname()) {
+			return Result{Output: "That host is a private or loopback address. The agent fetches public URLs; set TERMIXGO_ALLOW_PRIVATE_FETCH=1 to let it read a private host you run.", IsError: true}, nil
+		}
+		ctx = dohnet.WithPinned(ctx)
 	}
 
 	result, status, transportErr := fetchOnce(ctx, raw, forcedReader)

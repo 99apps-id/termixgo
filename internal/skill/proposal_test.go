@@ -5,9 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/99apps-id/termixgo/internal/config"
 )
 
 func TestProposeCreatesAndApplies(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
 	workspace := t.TempDir()
 	proposal, err := Propose(workspace, "Release Notes", "Write release notes.", "# Release Notes\n\nSummarise the change.", "add a release skill")
 	if err != nil {
@@ -41,6 +44,7 @@ func TestProposeCreatesAndApplies(t *testing.T) {
 }
 
 func TestProposeUpdateDetectsAChangedTarget(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
 	workspace := t.TempDir()
 	if _, err := Create(workspace, "demo", "first"); err != nil {
 		t.Fatalf("Create: %v", err)

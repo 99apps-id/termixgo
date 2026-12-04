@@ -43,6 +43,10 @@ type ChannelHistoryRequest struct {
 	AllAgents    bool
 }
 
+// minPhoneDigits is the shortest digit run read as a phone number. A shorter
+// one is a fragment of free text, not a number worth matching on.
+const minPhoneDigits = 5
+
 // ExtractWhatsAppPhone returns digits when raw is a WhatsApp phone JID or bare
 // phone number (converting leading 08 to 628). Opaque @lid and @g.us JIDs
 // return empty because they are not phone numbers.
@@ -60,12 +64,19 @@ func ExtractWhatsAppPhone(raw string) string {
 	}
 	var digits strings.Builder
 	for _, r := range user {
-		if r >= '0' && r <= '9' {
+		switch {
+		case r >= '0' && r <= '9':
 			digits.WriteRune(r)
+		case !hasDomain && strings.ContainsRune("+-(). ", r):
+		default:
+			// Free text such as a name is not a phone number. Reading its
+			// digits anyway turned a query like "Budi 2" into the needle "2",
+			// which then matched every number containing a 2.
+			return ""
 		}
 	}
 	phone := digits.String()
-	if phone == "" {
+	if len(phone) < minPhoneDigits {
 		return ""
 	}
 	if strings.HasPrefix(phone, "08") {
@@ -180,7 +191,11 @@ func isHexString(s string) bool {
 }
 
 type channelChatRecord struct {
-	SessionID     string
+	SessionID string
+	// FileKey is the file stem the session is stored under. It is what
+	// LoadSessionIn opens, and it can differ from SessionID (the id inside the
+	// file) for a renamed or restored file.
+	FileKey       string
 	Dir           string
 	Agent         string
 	Meta          ChannelMeta
@@ -285,6 +300,7 @@ func loadChannelChatRecords(dirs []AgentSessionsDir, resolveAlt func(channelName
 			}
 			records = append(records, channelChatRecord{
 				SessionID:    id,
+				FileKey:      strings.TrimSuffix(entry.Name(), ".json"),
 				Dir:          cleanDir,
 				Agent:        agentName,
 				Meta:         *meta,
@@ -402,7 +418,7 @@ func recordExactMatchScore(rec channelChatRecord, target string) int {
 	if needle == "" {
 		return 0
 	}
-	if strings.EqualFold(rec.SessionID, needle) {
+	if strings.EqualFold(rec.SessionID, needle) || (rec.FileKey != "" && strings.EqualFold(rec.FileKey, needle)) {
 		return 100
 	}
 	canonTarget := channel.CanonicalID(needle)
@@ -665,9 +681,9 @@ func ReadChannelHistoryInDirs(dirs []AgentSessionsDir, req ChannelHistoryRequest
 	}
 
 	rec := best.rec
-	session, err := LoadSessionIn(rec.Dir, rec.SessionID)
+	session, err := LoadSessionIn(rec.Dir, rec.FileKey)
 	if err != nil {
-		return "", fmt.Errorf("load channel session %s: %w", rec.SessionID, err)
+		return "", fmt.Errorf("load channel session %s: %w", rec.FileKey, err)
 	}
 
 	limit := req.Limit
