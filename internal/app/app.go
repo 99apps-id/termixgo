@@ -1794,6 +1794,12 @@ func (a *App) envFor(agentName string) *agent.Env {
 		SendChannel: func(callCtx context.Context, req agent.ChannelSendRequest) (string, error) {
 			return a.sendChannelFrom(callCtx, ctx.workspace, req)
 		},
+		ListChannelChats: func(callCtx context.Context, req agent.ChannelChatListRequest) (string, error) {
+			return a.listChannelChatsFor(callCtx, ctx.name, req)
+		},
+		ReadChannelHistory: func(callCtx context.Context, req agent.ChannelHistoryRequest) (string, error) {
+			return a.readChannelHistoryFor(callCtx, ctx.name, req)
+		},
 		Extract:    a.extractFromPage,
 		ReviewPlan: a.reviewPlan,
 	}
@@ -2545,11 +2551,16 @@ type runOptions struct {
 	// agentName is whose workspace, persona and model the turn uses. Empty
 	// means the active terminal agent.
 	agentName string
-	// callerName and callerChannel identify who sent the request on WhatsApp or Telegram.
-	callerName    string
-	callerChannel string
-	callerChatID  string
-	callerAccount string
+	// caller* identify who sent the request on WhatsApp or Telegram.
+	callerName      string
+	callerChannel   string
+	callerChatID    string
+	callerChatName  string
+	callerAccount   string
+	callerSenderID  string
+	callerSenderAlt string
+	callerPhone     string
+	callerIsGroup   bool
 	// interactor answers this run's approvals. A channel turn installs its
 	// own, so a guest's approval lands in the operator's chat; the terminal
 	// leaves it nil and keeps the UI's interactor.
@@ -2718,7 +2729,12 @@ func (a *App) runWithOptions(ctx context.Context, input string, opts runOptions)
 	runEnv.CallerName = opts.callerName
 	runEnv.CallerChannel = opts.callerChannel
 	runEnv.CallerChatID = opts.callerChatID
+	runEnv.CallerChatName = opts.callerChatName
 	runEnv.CallerAccount = opts.callerAccount
+	runEnv.CallerSenderID = opts.callerSenderID
+	runEnv.CallerSenderAlt = opts.callerSenderAlt
+	runEnv.CallerPhone = opts.callerPhone
+	runEnv.CallerIsGroup = opts.callerIsGroup
 
 	if opts.interactor != nil {
 		if ctxApprover, ok := opts.interactor.(interface {

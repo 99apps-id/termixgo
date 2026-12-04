@@ -119,7 +119,8 @@ type Bot struct {
 	// accountName labels the account this bot serves.
 	accountName string
 	// policy is the access policy of this account: who may talk to it.
-	policy config.ChannelAccount
+	policy       config.ChannelAccount
+	policySource func() (config.ChannelAccount, bool)
 	// pairing collects unknown DM senders when the policy is "pairing".
 	pairing *channel.PairingStore
 	// selfID and username identify the bot itself, which is what a group
@@ -276,11 +277,27 @@ func (b *Bot) Account() string {
 	return b.accountName
 }
 
+// SetPolicySource installs a dynamic account policy loader so pairing approvals
+// and allowlist/admin updates made by another CLI process take effect without
+// restarting the bot.
+func (b *Bot) SetPolicySource(source func() (config.ChannelAccount, bool)) {
+	b.identityMu.Lock()
+	b.policySource = source
+	b.identityMu.Unlock()
+}
+
 // Policy returns the access policy of this account.
 func (b *Bot) Policy() config.ChannelAccount {
 	b.identityMu.RLock()
-	defer b.identityMu.RUnlock()
-	return b.policy
+	policy := b.policy
+	source := b.policySource
+	b.identityMu.RUnlock()
+	if source != nil {
+		if latest, ok := source(); ok {
+			return latest
+		}
+	}
+	return policy
 }
 
 // setIdentity records who the bot is, which is what a mention is matched
@@ -706,6 +723,7 @@ func (b *Bot) handleCallback(ctx context.Context, query *CallbackQuery) {
 	}
 	req := channel.Request{
 		Channel:  config.ChannelTelegram,
+		Account:  b.Account(),
 		ChatID:   strconv.FormatInt(chat.ID, 10),
 		SenderID: strconv.FormatInt(fromID, 10),
 		IsGroup:  chat.Type == "group" || chat.Type == "supergroup",
@@ -1458,14 +1476,41 @@ func (b *Bot) runDocument(ctx context.Context, chatID int64, request channel.Req
 		if mediaType == "" {
 			mediaType = imageMediaType(doc.FileName)
 		}
+		if hookResp, _ := b.invokeHook(ctx, request, prompt, "image"); hookResp != nil {
+			switch strings.ToLower(strings.TrimSpace(hookResp.Action)) {
+			case channel.ActionReply:
+				if hookResp.Reply != "" && !hookResp.Silent {
+					b.reply(ctx, chatID, hookResp.Reply)
+				}
+				return
+			case channel.ActionDrop, channel.ActionIgnore:
+				return
+			case channel.ActionModify:
+				if hookResp.Prompt != "" {
+					prompt = hookResp.Prompt
+				}
+			default:
+				if hookResp.Prompt != "" {
+					prompt = hookResp.Prompt
+				}
+			}
+		}
 		if streamer, ok := b.agent.(ImageStreamingAgent); ok {
 			b.runWithStream(ctx, chatID, func(runCtx context.Context, onEvent func(StreamEvent)) (string, error) {
-				return streamer.RunPromptWithImageStream(runCtx, request, prompt, mediaType, encoded, onEvent)
+				answer, err := streamer.RunPromptWithImageStream(runCtx, request, prompt, mediaType, encoded, onEvent)
+				if err == nil {
+					b.notifyHookTurnCompleted(runCtx, request, prompt, answer)
+				}
+				return answer, err
 			})
 			return
 		}
 		b.runWithCard(ctx, chatID, func(runCtx context.Context, progress func(string)) (string, error) {
-			return b.agent.RunPromptWithImage(runCtx, request, prompt, mediaType, encoded, progress)
+			answer, err := b.agent.RunPromptWithImage(runCtx, request, prompt, mediaType, encoded, progress)
+			if err == nil {
+				b.notifyHookTurnCompleted(runCtx, request, prompt, answer)
+			}
+			return answer, err
 		})
 		return
 	}
@@ -1499,15 +1544,43 @@ func (b *Bot) runDocument(ctx context.Context, chatID int64, request channel.Req
 		} else {
 			builder.WriteString(channel.FormatQuotedPrompt(quoted, "Please inspect and analyze this uploaded PDF document."))
 		}
+		pdfPrompt := builder.String()
+		if hookResp, _ := b.invokeHook(ctx, request, pdfPrompt, "document"); hookResp != nil {
+			switch strings.ToLower(strings.TrimSpace(hookResp.Action)) {
+			case channel.ActionReply:
+				if hookResp.Reply != "" && !hookResp.Silent {
+					b.reply(ctx, chatID, hookResp.Reply)
+				}
+				return
+			case channel.ActionDrop, channel.ActionIgnore:
+				return
+			case channel.ActionModify:
+				if hookResp.Prompt != "" {
+					pdfPrompt = hookResp.Prompt
+				}
+			default:
+				if hookResp.Prompt != "" {
+					pdfPrompt = hookResp.Prompt
+				}
+			}
+		}
 		encoded := base64.StdEncoding.EncodeToString(data)
 		if streamer, ok := b.agent.(ImageStreamingAgent); ok {
 			b.runWithStream(ctx, chatID, func(runCtx context.Context, onEvent func(StreamEvent)) (string, error) {
-				return streamer.RunPromptWithImageStream(runCtx, request, builder.String(), "application/pdf", encoded, onEvent)
+				answer, err := streamer.RunPromptWithImageStream(runCtx, request, pdfPrompt, "application/pdf", encoded, onEvent)
+				if err == nil {
+					b.notifyHookTurnCompleted(runCtx, request, pdfPrompt, answer)
+				}
+				return answer, err
 			})
 			return
 		}
 		b.runWithCard(ctx, chatID, func(runCtx context.Context, progress func(string)) (string, error) {
-			return b.agent.RunPromptWithImage(runCtx, request, builder.String(), "application/pdf", encoded, progress)
+			answer, err := b.agent.RunPromptWithImage(runCtx, request, pdfPrompt, "application/pdf", encoded, progress)
+			if err == nil {
+				b.notifyHookTurnCompleted(runCtx, request, pdfPrompt, answer)
+			}
+			return answer, err
 		})
 		return
 	}
@@ -1859,21 +1932,61 @@ func (b *Bot) clearPairFailures() {
 // request the gate and the app read.
 func (b *Bot) requestFrom(message *Message) channel.Request {
 	request := channel.Request{
-		Channel: config.ChannelTelegram,
-		Account: b.Account(),
-		ChatID:  strconv.FormatInt(message.Chat.ID, 10),
-		IsGroup: !message.Chat.IsPrivate(),
-		Text:    strings.TrimSpace(message.Text),
+		Channel:  config.ChannelTelegram,
+		Account:  b.Account(),
+		ChatID:   strconv.FormatInt(message.Chat.ID, 10),
+		ChatName: telegramChatName(message.Chat),
+		IsGroup:  !message.Chat.IsPrivate(),
+		Text:     strings.TrimSpace(message.Text),
 	}
 	if message.From != nil {
 		request.SenderID = strconv.FormatInt(message.From.ID, 10)
-		request.SenderName = strings.TrimSpace(message.From.Username)
+		request.SenderName = telegramUserDisplayName(message.From)
 	}
 	if request.SenderName == "" && message.From != nil && message.From.ID != 0 {
 		request.SenderName = strconv.FormatInt(message.From.ID, 10)
 	}
+	if request.ChatName == "" && !request.IsGroup {
+		request.ChatName = request.SenderName
+	}
 	request.MentionsBot = b.mentionsBot(message)
 	return request
+}
+
+func telegramUserDisplayName(user *User) string {
+	if user == nil {
+		return ""
+	}
+	fullName := strings.TrimSpace(strings.TrimSpace(user.FirstName) + " " + strings.TrimSpace(user.LastName))
+	username := strings.TrimSpace(strings.TrimPrefix(user.Username, "@"))
+	switch {
+	case fullName != "" && username != "":
+		return fullName + " (@" + username + ")"
+	case fullName != "":
+		return fullName
+	case username != "":
+		return username
+	default:
+		return ""
+	}
+}
+
+func telegramChatName(chat Chat) string {
+	if title := strings.TrimSpace(chat.Title); title != "" {
+		return title
+	}
+	fullName := strings.TrimSpace(strings.TrimSpace(chat.FirstName) + " " + strings.TrimSpace(chat.LastName))
+	username := strings.TrimSpace(strings.TrimPrefix(chat.Username, "@"))
+	switch {
+	case fullName != "" && username != "":
+		return fullName + " (@" + username + ")"
+	case fullName != "":
+		return fullName
+	case username != "":
+		return "@" + username
+	default:
+		return ""
+	}
 }
 
 // mentionsBot reports whether a message addresses this bot.

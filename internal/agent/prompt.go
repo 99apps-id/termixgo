@@ -72,14 +72,53 @@ func BuildSystemParts(env *Env, model string) (staticPrompt, dynamicPlan string)
 		builder.WriteString("- When asked about the user, operator, or USER.md, use the profile below directly without searching workspace files.\n\n")
 		builder.WriteString(profile)
 	}
-	if caller := strings.TrimSpace(env.CallerName); caller != "" {
+	callerName := strings.TrimSpace(env.CallerName)
+	callerSenderID := strings.TrimSpace(env.CallerSenderID)
+	callerSenderAlt := strings.TrimSpace(env.CallerSenderAlt)
+	callerPhone := strings.TrimSpace(env.CallerPhone)
+	callerChatID := strings.TrimSpace(env.CallerChatID)
+	callerChatName := strings.TrimSpace(env.CallerChatName)
+	callerChannel := strings.TrimSpace(env.CallerChannel)
+	callerAccount := strings.TrimSpace(env.CallerAccount)
+	if callerName != "" || callerSenderID != "" || callerChatID != "" {
 		builder.WriteString("\n\n## CALLER PROFILE\n")
-		fmt.Fprintf(&builder, "- The person you are interacting with is identified as: %s", caller)
-		if ch := strings.TrimSpace(env.CallerChannel); ch != "" {
-			fmt.Fprintf(&builder, " (via %s)", ch)
+		if callerName != "" {
+			fmt.Fprintf(&builder, "- The person you are interacting with is identified as: %s", callerName)
+			if callerChannel != "" {
+				fmt.Fprintf(&builder, " (via %s", callerChannel)
+				if callerAccount != "" {
+					fmt.Fprintf(&builder, "/%s", callerAccount)
+				}
+				builder.WriteByte(')')
+			}
+			builder.WriteString(".\n")
+			builder.WriteString("- Unless the operator profile in USER.md or the user explicitly asks to be called by another name or title, address them politely using their profile name (" + callerName + ").\n")
+		} else if callerChannel != "" {
+			fmt.Fprintf(&builder, "- Channel: %s", callerChannel)
+			if callerAccount != "" {
+				fmt.Fprintf(&builder, "/%s", callerAccount)
+			}
+			builder.WriteByte('\n')
 		}
-		builder.WriteString(".\n")
-		builder.WriteString("- Unless the operator profile in USER.md or the user explicitly asks to be called by another name or title, address them politely using their profile name (" + caller + ").\n")
+		if callerPhone != "" {
+			fmt.Fprintf(&builder, "- Phone number: %s\n", callerPhone)
+		}
+		if callerSenderID != "" {
+			fmt.Fprintf(&builder, "- Sender ID: %s\n", callerSenderID)
+		}
+		if callerSenderAlt != "" && callerSenderAlt != callerSenderID {
+			fmt.Fprintf(&builder, "- Alternate sender ID: %s\n", callerSenderAlt)
+		}
+		if callerChatID != "" {
+			chatKind := "direct message"
+			if env.CallerIsGroup {
+				chatKind = "group"
+			}
+			fmt.Fprintf(&builder, "- Chat ID: %s (%s)\n", callerChatID, chatKind)
+		}
+		if callerChatName != "" && callerChatName != callerName {
+			fmt.Fprintf(&builder, "- Chat name: %s\n", callerChatName)
+		}
 	}
 	if strings.TrimSpace(env.CallerChannel) != "" {
 		builder.WriteString("\n## MESSAGING CHANNEL RULES\n")
@@ -266,6 +305,7 @@ const basePrompt = `You are Termixgo, an agentic personal coding and operations 
 - For any website, page, dashboard, or visual interface build or refactor, load the hallmark skill (design direction) and the impeccable skill (polish) with use_skill before proposing or changing the UI, and judge the work against both.
 - When asked to create, generate, or draw an image, visual mockup, or diagram, delegate the request to the image subagent using run_subagent with type="image".
 - When asked to send or forward a file attachment (such as an uploaded file in .termixgo/uploads/ or any workspace file) or a message to Telegram or WhatsApp, call send_channel or send_file with channel="telegram" or channel="whatsapp" (channel defaults automatically when chatting inside a channel).
+- When asked by the operator which phone numbers, Telegram/WhatsApp IDs, contacts, or guests have chatted with the agent, or to inspect chat history from any Telegram or WhatsApp conversation (admin, guest, or group), call list_channel_chats and read_channel_history.
 
 ## WEB ACCESS
 - web_fetch reads one URL you already know. It resolves the name over DNS-over-HTTPS when the system resolver fails, and falls back to the r.jina.ai reader when a direct fetch is blocked; set reader=true for a JavaScript page.

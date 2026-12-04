@@ -77,12 +77,17 @@ type Env struct {
 	// AgentName and AgentHome identify the agent whose turn this is. The
 	// system prompt reads SOUL.md and USER.md from AgentHome. Both are empty
 	// for a run with no agent registry (a one-shot helper, a white-box test).
-	AgentName     string
-	AgentHome     string
-	CallerName    string
-	CallerChannel string
-	CallerChatID  string
-	CallerAccount string
+	AgentName       string
+	AgentHome       string
+	CallerName      string
+	CallerChannel   string
+	CallerChatID    string
+	CallerChatName  string
+	CallerAccount   string
+	CallerSenderID  string
+	CallerSenderAlt string
+	CallerPhone     string
+	CallerIsGroup   bool
 	// Guest marks a non-operator turn: the tool registry is already reduced
 	// and Secrets is nil, and the prompt says so plainly.
 	Guest bool
@@ -151,6 +156,14 @@ type Env struct {
 	// SendChannel delivers a text message and/or file attachment to a
 	// configured messaging channel (Telegram or WhatsApp).
 	SendChannel func(ctx context.Context, req ChannelSendRequest) (string, error)
+
+	// ListChannelChats lists Telegram and WhatsApp chats (admin, guest, group,
+	// and pending pairing peers) with their identifying numbers, IDs, and summaries.
+	ListChannelChats func(ctx context.Context, req ChannelChatListRequest) (string, error)
+
+	// ReadChannelHistory reads the conversation transcript and peer metadata
+	// for a specific Telegram or WhatsApp chat.
+	ReadChannelHistory func(ctx context.Context, req ChannelHistoryRequest) (string, error)
 
 	// ReviewPlan shows a finished plan to the operator and waits for the
 	// verdict. Nil, or ErrPlanReviewUnsupported, makes submit_plan ask through
@@ -334,6 +347,8 @@ func DefaultRegistry() *Registry {
 		&checkpointTool{},
 		&rewindTool{},
 		&sendChannelTool{},
+		&listChannelChatsTool{},
+		&readChannelHistoryTool{},
 		&readDocumentTool{},
 		&createOfficeDocumentTool{},
 		&convertPDFToExcelTool{},

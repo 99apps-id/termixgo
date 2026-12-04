@@ -36,6 +36,7 @@ var guestDeniedTools = []string{
 	"github_comment_pr", "github_merge_pr",
 	"ask_user", "remember", "search_memory", "install_skill", "propose_skill",
 	"list_policies", "list_invariants", "pin_invariant",
+	"list_channel_chats", "read_channel_history",
 	"desktop_screenshot", "desktop_input", "desktop_windows",
 }
 

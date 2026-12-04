@@ -41,6 +41,7 @@ var toolSearchAlwaysOn = map[string]bool{
 	"git_add":   true, "git_commit": true, "git_branch": true, "git_restore": true,
 	"web_search": true, "web_fetch": true, "lookup": true,
 	"send_channel": true, "send_file": true,
+	"list_channel_chats": true, "read_channel_history": true,
 	findToolsName: true,
 }
 

@@ -36,6 +36,9 @@ type Session struct {
 	// written before the agent registry existed; they read as the default.
 	agent string
 	guest bool
+	// channelMeta records the messaging transport, chat, and peer identity
+	// (numbers, IDs, names, participants) for channel conversations.
+	channelMeta *ChannelMeta
 	// dir overrides the sessions directory this file is saved to and loaded
 	// from. Empty means the shared config.SessionsDir(), which is where the
 	// default agent's conversations live.
@@ -73,6 +76,46 @@ type Session struct {
 	recoveredCalls int
 }
 
+// ChannelPeer identifies one sender who participated in a channel session.
+type ChannelPeer struct {
+	SenderID     string    `json:"senderId"`
+	SenderAlt    string    `json:"senderAlt,omitempty"`
+	Phone        string    `json:"phone,omitempty"`
+	Name         string    `json:"name,omitempty"`
+	Admin        bool      `json:"admin,omitempty"`
+	LastSeen     time.Time `json:"lastSeen,omitempty"`
+	MessageCount int       `json:"messageCount,omitempty"`
+}
+
+// ChannelMeta records which messaging channel, account, chat, and peer(s)
+// a channel session belongs to so the agent and operator can identify
+// numbers, IDs, names, and chat histories across admin and guest chats.
+type ChannelMeta struct {
+	Channel      string        `json:"channel,omitempty"`
+	Account      string        `json:"account,omitempty"`
+	ChatID       string        `json:"chatId,omitempty"`
+	ChatName     string        `json:"chatName,omitempty"`
+	IsGroup      bool          `json:"isGroup,omitempty"`
+	SenderID     string        `json:"senderId,omitempty"`
+	SenderAlt    string        `json:"senderAlt,omitempty"`
+	Phone        string        `json:"phone,omitempty"`
+	SenderName   string        `json:"senderName,omitempty"`
+	Admin        bool          `json:"admin,omitempty"`
+	Participants []ChannelPeer `json:"participants,omitempty"`
+}
+
+func cloneChannelMeta(meta *ChannelMeta) *ChannelMeta {
+	if meta == nil {
+		return nil
+	}
+	copyMeta := *meta
+	if len(meta.Participants) > 0 {
+		copyMeta.Participants = make([]ChannelPeer, len(meta.Participants))
+		copy(copyMeta.Participants, meta.Participants)
+	}
+	return &copyMeta
+}
+
 // sessionJSON is the persisted shape. It mirrors the fields so the on-disk
 // format stays stable across refactors.
 type sessionJSON struct {
@@ -80,6 +123,7 @@ type sessionJSON struct {
 	Title     string             `json:"title"`
 	Agent     string             `json:"agent,omitempty"`
 	Guest     bool               `json:"guest,omitempty"`
+	Channel   *ChannelMeta       `json:"channel,omitempty"`
 	Workspace string             `json:"workspace"`
 	Model     string             `json:"model"`
 	CreatedAt time.Time          `json:"createdAt"`
@@ -211,6 +255,101 @@ func (s *Session) Guest() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.guest
+}
+
+// ChannelMeta returns a copy of the session's channel peer metadata, if any.
+func (s *Session) ChannelMeta() *ChannelMeta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneChannelMeta(s.channelMeta)
+}
+
+const maxChannelParticipants = 200
+
+// RecordChannelPeer updates the session's channel identity and participant
+// roster with the sender of an inbound message.
+func (s *Session) RecordChannelPeer(meta ChannelMeta) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.channelMeta == nil {
+		s.channelMeta = &ChannelMeta{}
+	}
+	cur := s.channelMeta
+	if v := strings.ToLower(strings.TrimSpace(meta.Channel)); v != "" {
+		cur.Channel = v
+	}
+	if v := strings.TrimSpace(meta.Account); v != "" {
+		cur.Account = v
+	}
+	if v := strings.TrimSpace(meta.ChatID); v != "" {
+		cur.ChatID = v
+	}
+	if v := strings.TrimSpace(meta.ChatName); v != "" {
+		cur.ChatName = v
+	}
+	if meta.IsGroup {
+		cur.IsGroup = true
+	}
+	senderID := strings.TrimSpace(meta.SenderID)
+	senderAlt := strings.TrimSpace(meta.SenderAlt)
+	phone := strings.TrimSpace(meta.Phone)
+	senderName := strings.TrimSpace(meta.SenderName)
+	if senderID != "" {
+		cur.SenderID = senderID
+	}
+	if senderAlt != "" {
+		cur.SenderAlt = senderAlt
+	}
+	if phone != "" {
+		cur.Phone = phone
+	}
+	if senderName != "" {
+		cur.SenderName = senderName
+	}
+	cur.Admin = meta.Admin
+
+	if senderID == "" && senderAlt == "" && phone == "" {
+		return
+	}
+	now := time.Now()
+	for i := range cur.Participants {
+		p := &cur.Participants[i]
+		matched := (senderID != "" && strings.EqualFold(p.SenderID, senderID)) ||
+			(senderAlt != "" && (strings.EqualFold(p.SenderID, senderAlt) || strings.EqualFold(p.SenderAlt, senderAlt))) ||
+			(phone != "" && p.Phone != "" && p.Phone == phone)
+		if !matched {
+			continue
+		}
+		if senderID != "" && p.SenderID == "" {
+			p.SenderID = senderID
+		}
+		if senderAlt != "" {
+			p.SenderAlt = senderAlt
+		}
+		if phone != "" {
+			p.Phone = phone
+		}
+		if senderName != "" {
+			p.Name = senderName
+		}
+		if meta.Admin {
+			p.Admin = true
+		}
+		p.LastSeen = now
+		p.MessageCount++
+		return
+	}
+	if len(cur.Participants) < maxChannelParticipants {
+		cur.Participants = append(cur.Participants, ChannelPeer{
+			SenderID:     senderID,
+			SenderAlt:    senderAlt,
+			Phone:        phone,
+			Name:         senderName,
+			Admin:        meta.Admin,
+			LastSeen:     now,
+			MessageCount: 1,
+		})
+	}
 }
 
 // StoreDir is the sessions directory this file lives in, or "" for the shared
@@ -847,6 +986,7 @@ func (s *Session) snapshot() sessionJSON {
 		Title:      s.title,
 		Agent:      s.agent,
 		Guest:      s.guest,
+		Channel:    cloneChannelMeta(s.channelMeta),
 		Workspace:  s.workspace,
 		Model:      s.model,
 		CreatedAt:  s.createdAt,
@@ -1022,22 +1162,23 @@ func fromJSON(state sessionJSON) *Session {
 		updated = created
 	}
 	return &Session{
-		id:         state.ID,
-		title:      state.Title,
-		agent:      state.Agent,
-		guest:      state.Guest,
-		workspace:  state.Workspace,
-		model:      state.Model,
-		createdAt:  created,
-		updatedAt:  updated,
-		messages:   state.Messages,
-		todos:      state.Todos,
-		discovered: state.Discovered,
-		usage:      state.Usage,
-		costUSD:    state.CostUSD,
-		segments:   state.Segments,
-		condensed:  state.Condensed,
-		inFlight:   state.InFlight,
+		id:          state.ID,
+		title:       state.Title,
+		agent:       state.Agent,
+		guest:       state.Guest,
+		channelMeta: cloneChannelMeta(state.Channel),
+		workspace:   state.Workspace,
+		model:       state.Model,
+		createdAt:   created,
+		updatedAt:   updated,
+		messages:    state.Messages,
+		todos:       state.Todos,
+		discovered:  state.Discovered,
+		usage:       state.Usage,
+		costUSD:     state.CostUSD,
+		segments:    state.Segments,
+		condensed:   state.Condensed,
+		inFlight:    state.InFlight,
 	}
 }
 
@@ -1059,6 +1200,8 @@ type SessionSummary struct {
 	Tokens  int
 	// Changes is the estimate of what the session did to files.
 	Changes SessionChanges
+	// Channel carries messaging peer identity when the session belongs to Telegram or WhatsApp.
+	Channel *ChannelMeta
 }
 
 // sessionsDir resolves the directory a session file lives in, creating it
@@ -1115,6 +1258,7 @@ func ListSessionsIn(dir string) ([]SessionSummary, error) {
 			CostUSD:   state.CostUSD,
 			Tokens:    state.Usage.TotalTokens,
 			Changes:   SummarizeChanges(state.Messages),
+			Channel:   cloneChannelMeta(state.Channel),
 		})
 	}
 	sort.Slice(summaries, func(i, j int) bool { return summaries[i].UpdatedAt.After(summaries[j].UpdatedAt) })

@@ -65,6 +65,9 @@ func Decide(policy config.ChannelAccount, in Request) Decision {
 	case config.DMPolicyDeny:
 		return Decision{Reason: "DMs are denied"}
 	case config.DMPolicyPairing:
+		if matchesSender(policy.AllowFrom) {
+			return Decision{Allow: true, Reason: "allowlisted"}
+		}
 		return Decision{Reason: "waiting for pairing approval"}
 	default:
 		if matchesSender(policy.AllowFrom) {

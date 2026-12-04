@@ -80,13 +80,19 @@ func (c *Client) scrub(err error) error {
 type User struct {
 	ID           int64  `json:"id"`
 	Username     string `json:"username"`
+	FirstName    string `json:"first_name,omitempty"`
+	LastName     string `json:"last_name,omitempty"`
 	LanguageCode string `json:"language_code,omitempty"`
 }
 
 // Chat identifies a conversation.
 type Chat struct {
-	ID   int64  `json:"id"`
-	Type string `json:"type"`
+	ID        int64  `json:"id"`
+	Type      string `json:"type"`
+	Title     string `json:"title,omitempty"`
+	Username  string `json:"username,omitempty"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
 }
 
 // PhotoSize is one resolution of a sent photo. Telegram sends several; the

@@ -89,6 +89,7 @@ func (a *App) startWhatsAppAccount(name string) error {
 	bot := whatsapp.New(client, bridge)
 	bridge.send = bot.SendTo
 	bot.SetAccount(name, entry, a.pairingStore())
+	bot.SetPolicySource(channelPolicySource(config.ChannelWhatsApp, name))
 	bot.SetAdminSource(whatsAppAdmins(name))
 	bot.SetRedactor(a.RedactForChannel)
 
@@ -240,7 +241,9 @@ func (b *whatsappBridge) askApproval(ctx context.Context, request channel.Reques
 	case decision := <-entry.answer:
 		return decision
 	case <-timer.C:
-		_ = b.send(context.Background(), request.ChatID, approvalTimeoutText(lang))
+		sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		_ = b.send(sendCtx, request.ChatID, approvalTimeoutText(lang))
+		cancel()
 		return agent.DecisionDeny
 	case <-ctx.Done():
 		return agent.DecisionDeny
@@ -270,7 +273,9 @@ func (b *whatsappBridge) ResolveApproval(request channel.Request, text string) b
 	b.mu.Unlock()
 
 	decision := mapApprovalAnswer(trimmed)
-	_ = b.send(context.Background(), request.ChatID, approvalResultText(whatsapp.SenderLanguage(request), decision))
+	sendCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	_ = b.send(sendCtx, request.ChatID, approvalResultText(whatsapp.SenderLanguage(request), decision))
+	cancel()
 	select {
 	case entry.answer <- decision:
 	default:
@@ -337,8 +342,9 @@ func (b *whatsappBridge) runPrompt(ctx context.Context, request channel.Request,
 	if err != nil {
 		return "", err
 	}
+	recordChannelSessionPeer(session, config.ChannelWhatsApp, b.name, request)
 	guest, maxSteps, budget := b.limits(request)
-	answer, err := b.app.runChannelTurn(ctx, b.account.AgentName(b.name), session, b.interactorFor(request), b.promptFor(request, prompt), images, guest, maxSteps, budget, request.SenderName, "WhatsApp", request.ChatID, b.name, voice, progress, nil)
+	answer, err := b.app.runChannelTurn(ctx, b.account.AgentName(b.name), session, b.interactorFor(request), b.promptFor(request, prompt), images, guest, maxSteps, budget, request, "WhatsApp", b.name, voice, progress, nil)
 	if errors.Is(err, ErrBusy) {
 		return "", channel.ErrBusy
 	}

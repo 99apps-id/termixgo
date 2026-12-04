@@ -58,25 +58,51 @@ type PairingStore struct {
 // carries sender ids, so it is written 0600 like the other private state.
 func OpenPairingStore(path string) (*PairingStore, error) {
 	store := &PairingStore{path: path}
-	data, err := os.ReadFile(path)
+	if err := store.reloadLocked(); err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+// reloadLocked refreshes the in-memory request list from disk so a separate CLI
+// process approving or denying a pairing request is reflected immediately and
+// never overwritten by a stale in-memory copy.
+func (s *PairingStore) reloadLocked() error {
+	if strings.TrimSpace(s.path) == "" {
+		return nil
+	}
+	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return store, nil
+		s.requests = nil
+		return nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read pairing requests: %w", err)
+		return fmt.Errorf("read pairing requests: %w", err)
 	}
 	shape := struct {
 		Requests []PairingRequest `json:"requests"`
 	}{}
 	if err := json.Unmarshal(data, &shape); err != nil {
 		// A bare array is what an older hand edit may hold; accept it too.
-		if arrayErr := json.Unmarshal(data, &store.requests); arrayErr != nil {
-			return nil, fmt.Errorf("parse pairing requests %s: %w", path, err)
+		var legacy []PairingRequest
+		if arrayErr := json.Unmarshal(data, &legacy); arrayErr != nil {
+			return fmt.Errorf("parse pairing requests %s: %w", s.path, err)
 		}
-		return store, nil
+		s.requests = legacy
+		return nil
 	}
-	store.requests = shape.Requests
-	return store, nil
+	s.requests = shape.Requests
+	return nil
+}
+
+func pairingSenderMatch(channelName, a, b string) bool {
+	ka := SenderKey(channelName, a)
+	kb := SenderKey(channelName, b)
+	if ka != "" && kb != "" {
+		return ka == kb
+	}
+	ca := CanonicalID(a)
+	return ca != "" && ca == CanonicalID(b)
 }
 
 // Request returns the pending request for one sender, creating it with a fresh
@@ -86,9 +112,10 @@ func OpenPairingStore(path string) (*PairingStore, error) {
 func (s *PairingStore) Request(channelName, account, senderID, senderName string) (PairingRequest, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadLocked()
 	s.pruneLocked(time.Now())
 	for _, existing := range s.requests {
-		if existing.Channel == channelName && existing.Account == account && CanonicalID(existing.SenderID) == CanonicalID(senderID) {
+		if existing.Channel == channelName && existing.Account == account && pairingSenderMatch(channelName, existing.SenderID, senderID) {
 			return existing, false
 		}
 	}
@@ -128,6 +155,7 @@ func (s *PairingStore) pruneLocked(now time.Time) {
 func (s *PairingStore) Pending() []PairingRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadLocked()
 	s.pruneLocked(time.Now())
 	out := append([]PairingRequest{}, s.requests...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
@@ -152,6 +180,7 @@ func (s *PairingStore) take(code string) (PairingRequest, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_ = s.reloadLocked()
 	s.pruneLocked(time.Now())
 	for index, request := range s.requests {
 		if !strings.EqualFold(request.Code, needle) {

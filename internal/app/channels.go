@@ -296,7 +296,7 @@ func telegramStreamEvent(event agent.Event) (telegram.StreamEvent, bool) {
 	}
 }
 
-func (a *App) runChannelTurn(ctx context.Context, agentName string, session *agent.Session, interactor Interactor, prompt string, images []provider.Image, guest bool, maxSteps int, costBudgetUSD float64, callerName, callerChannel, callerChatID, callerAccount string, voice bool, progress func(string), onStream func(telegram.StreamEvent)) (string, error) {
+func (a *App) runChannelTurn(ctx context.Context, agentName string, session *agent.Session, interactor Interactor, prompt string, images []provider.Image, guest bool, maxSteps int, costBudgetUSD float64, request channel.Request, callerChannel, callerAccount string, voice bool, progress func(string), onStream func(telegram.StreamEvent)) (string, error) {
 	notice := ""
 	stopReason := ""
 	// The emitter also runs on the process manager's goroutine, so the
@@ -352,19 +352,24 @@ func (a *App) runChannelTurn(ctx context.Context, agentName string, session *age
 		images = shrunkImages
 	}
 	options := runOptions{
-		images:        images,
-		session:       session,
-		agentName:     agentName,
-		callerName:    callerName,
-		callerChannel: callerChannel,
-		callerChatID:  callerChatID,
-		callerAccount: callerAccount,
-		interactor:    interactor,
-		guest:         guest,
-		maxSteps:      maxSteps,
-		costBudgetUSD: costBudgetUSD,
-		priority:      PriorityChannel,
-		observer:      channelObserver,
+		images:          images,
+		session:         session,
+		agentName:       agentName,
+		callerName:      request.SenderName,
+		callerChannel:   callerChannel,
+		callerChatID:    request.ChatID,
+		callerChatName:  request.ChatName,
+		callerAccount:   callerAccount,
+		callerSenderID:  request.SenderID,
+		callerSenderAlt: request.SenderAlt,
+		callerPhone:     agent.PhoneFromChannelRequest(request.Channel, request.SenderID, request.SenderAlt, request.ChatID),
+		callerIsGroup:   request.IsGroup,
+		interactor:      interactor,
+		guest:           guest,
+		maxSteps:        maxSteps,
+		costBudgetUSD:   costBudgetUSD,
+		priority:        PriorityChannel,
+		observer:        channelObserver,
 	}
 	mark := session.MessageCount()
 	if err := a.runWithOptions(ctx, prompt, options); err != nil {
@@ -542,6 +547,7 @@ func (a *App) startTelegramAccount(name string) error {
 	bot := telegram.New(token, bridge)
 	bridge.bot = bot
 	bot.SetAccount(name, entry.ChannelAccount, a.pairingStore())
+	bot.SetPolicySource(channelPolicySource(config.ChannelTelegram, name))
 	// The bot redacts every outbound line, including progress and error text
 	// that never passed through the answer path, with the live secret store.
 	bot.SetRedactor(a.RedactForChannel)
@@ -689,8 +695,9 @@ func (b *telegramBridge) runPrompt(ctx context.Context, request channel.Request,
 	if err != nil {
 		return "", err
 	}
+	recordChannelSessionPeer(session, config.ChannelTelegram, b.name, request)
 	guest, maxSteps, budget := b.limits(request)
-	answer, err := b.app.runChannelTurn(ctx, b.account.AgentName(b.name), session, b.interactorFor(request), b.promptFor(request, prompt), images, guest, maxSteps, budget, request.SenderName, "Telegram", request.ChatID, b.name, voice, progress, onEvent)
+	answer, err := b.app.runChannelTurn(ctx, b.account.AgentName(b.name), session, b.interactorFor(request), b.promptFor(request, prompt), images, guest, maxSteps, budget, request, "Telegram", b.name, voice, progress, onEvent)
 	if errors.Is(err, ErrBusy) {
 		return "", channel.ErrBusy
 	}
@@ -1145,6 +1152,14 @@ func (a *App) sendTelegramChannel(ctx context.Context, rawAccount, rawRecipient,
 		} else if runtime != nil && runtime.bot != nil {
 			chatID, _ = runtime.bot.Pairing()
 		}
+		if chatID == 0 && ok {
+			for _, admin := range entry.Admins {
+				if parsed, err := strconv.ParseInt(strings.TrimSpace(admin), 10, 64); err == nil && parsed != 0 {
+					chatID = parsed
+					break
+				}
+			}
+		}
 	}
 	if chatID == 0 {
 		return "", fmt.Errorf("no Telegram chat ID is configured for telegram/%s; pass recipient or pair the Telegram bot first", account)
@@ -1524,4 +1539,133 @@ func channelSessionIDFor(kind, account string, request channel.Request) string {
 		return id + "-guest"
 	}
 	return id
+}
+
+func recordChannelSessionPeer(session *agent.Session, kind, account string, request channel.Request) {
+	if session == nil {
+		return
+	}
+	if strings.TrimSpace(request.Channel) != "" {
+		kind = request.Channel
+	}
+	if strings.TrimSpace(request.Account) != "" {
+		account = request.Account
+	}
+	session.RecordChannelPeer(agent.ChannelMeta{
+		Channel:    kind,
+		Account:    account,
+		ChatID:     request.ChatID,
+		ChatName:   request.ChatName,
+		IsGroup:    request.IsGroup,
+		SenderID:   request.SenderID,
+		SenderAlt:  request.SenderAlt,
+		Phone:      agent.PhoneFromChannelRequest(kind, request.SenderID, request.SenderAlt, request.ChatID),
+		SenderName: request.SenderName,
+		Admin:      request.Admin,
+	})
+}
+
+// channelPolicySource reloads a channel account's policy from config.json when
+// the file changes, so pairing approvals and allowlist/admin updates made by a
+// separate CLI process take effect without restarting the running bot.
+func channelPolicySource(kind, account string) func() (config.ChannelAccount, bool) {
+	var mu sync.Mutex
+	var previous os.FileInfo
+	var cached config.ChannelAccount
+	var cachedOK bool
+	return func() (config.ChannelAccount, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		path, err := config.Path()
+		if err != nil {
+			return config.ChannelAccount{}, false
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return config.ChannelAccount{}, false
+		}
+		if previous != nil && previous.ModTime() == info.ModTime() && previous.Size() == info.Size() && os.SameFile(previous, info) {
+			return cached, cachedOK
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return config.ChannelAccount{}, false
+		}
+		switch kind {
+		case config.ChannelTelegram:
+			entry, ok := cfg.TelegramAccount(account)
+			cached, cachedOK = entry.ChannelAccount, ok
+		case config.ChannelWhatsApp:
+			entry, ok := cfg.WhatsAppAccount(account)
+			cached, cachedOK = entry, ok
+		default:
+			cached, cachedOK = config.ChannelAccount{}, false
+		}
+		previous = info
+		return cached, cachedOK
+	}
+}
+
+func (a *App) agentSessionsDirs(agentName string, allAgents bool) []agent.AgentSessionsDir {
+	cfg := a.Config()
+	var dirs []agent.AgentSessionsDir
+	add := func(name string) {
+		clean := strings.TrimSpace(name)
+		if clean == "" {
+			clean = config.FinalAgentName
+		}
+		if dir, err := agenthome.SessionsDirFor(clean); err == nil && dir != "" {
+			dirs = append(dirs, agent.AgentSessionsDir{Agent: clean, Dir: dir})
+		}
+	}
+	if allAgents {
+		add(config.FinalAgentName)
+		names := make([]string, 0, len(cfg.Agents))
+		for name := range cfg.Agents {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			add(name)
+		}
+		for _, acc := range cfg.Channels.Telegram.Accounts {
+			add(acc.Agent)
+		}
+		for _, acc := range cfg.Channels.WhatsApp.Accounts {
+			add(acc.Agent)
+		}
+		return dirs
+	}
+	add(agentName)
+	return dirs
+}
+
+func (a *App) channelAltResolver(ctx context.Context) func(channelName, account, rawID string) string {
+	return func(channelName, account, rawID string) string {
+		if !strings.EqualFold(channelName, config.ChannelWhatsApp) {
+			return ""
+		}
+		key := channel.AccountID{Channel: config.ChannelWhatsApp, Account: strings.TrimSpace(account)}
+		if key.Account == "" {
+			key.Account = config.FinalAgentName
+		}
+		a.mu.Lock()
+		runtime := a.channels[key]
+		a.mu.Unlock()
+		if runtime != nil && runtime.waBot != nil {
+			return runtime.waBot.ResolveAltJID(ctx, rawID)
+		}
+		return ""
+	}
+}
+
+func (a *App) listChannelChatsFor(ctx context.Context, agentName string, req agent.ChannelChatListRequest) (string, error) {
+	dirs := a.agentSessionsDirs(agentName, req.AllAgents)
+	pairingPath, _ := channel.DefaultPairingPath()
+	return agent.ListChannelChatsInDirs(dirs, pairingPath, req, a.channelAltResolver(ctx))
+}
+
+func (a *App) readChannelHistoryFor(ctx context.Context, agentName string, req agent.ChannelHistoryRequest) (string, error) {
+	dirs := a.agentSessionsDirs(agentName, req.AllAgents)
+	return agent.ReadChannelHistoryInDirs(dirs, req, a.channelAltResolver(ctx))
 }

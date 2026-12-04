@@ -75,12 +75,15 @@ type Bot struct {
 	mu               sync.RWMutex
 	account          string
 	policy           config.ChannelAccount
+	policySource     func() (config.ChannelAccount, bool)
 	lookupUsers      func(context.Context, []types.JID) (map[types.JID]types.UserInfo, error)
 	adminSource      func() []string
 	adminLookupMu    sync.Mutex
 	adminLookupAt    time.Time
 	adminLookupList  string
 	adminPhonesByLID map[types.JID]types.JID
+	groupNameMu      sync.Mutex
+	groupNames       map[string]cachedGroupName
 	pairing          *channel.PairingStore
 	selfIDs          map[string]bool
 	limiter          *channel.GuestRateLimits
@@ -142,6 +145,15 @@ func (b *Bot) SetAdminSource(source func() []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.adminSource = source
+}
+
+// SetPolicySource installs a dynamic account policy loader so pairing approvals
+// and allowlist/admin updates made by another CLI process take effect without
+// restarting the bot.
+func (b *Bot) SetPolicySource(source func() (config.ChannelAccount, bool)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.policySource = source
 }
 
 // SetInterceptor installs a native Go message interceptor.
@@ -255,6 +267,11 @@ func (b *Bot) Run(ctx context.Context) error {
 			b.handlers.Add(1)
 			go func() {
 				defer b.handlers.Done()
+				defer func() {
+					if recovered := recover(); recovered != nil {
+						b.logfLine(fmt.Sprintf("recovered from panic while handling a WhatsApp message: %v", recovered))
+					}
+				}()
 				b.handleMessage(ctx, event)
 			}()
 		case *events.Connected:
@@ -291,8 +308,15 @@ func (b *Bot) accountName() string {
 
 func (b *Bot) policySnapshot() config.ChannelAccount {
 	b.mu.RLock()
-	defer b.mu.RUnlock()
-	return b.policy
+	policy := b.policy
+	source := b.policySource
+	b.mu.RUnlock()
+	if source != nil {
+		if latest, ok := source(); ok {
+			return latest
+		}
+	}
+	return policy
 }
 
 func (b *Bot) logfLine(line string) {
@@ -691,6 +715,27 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 		if mediaType == "" {
 			mediaType = "image/jpeg"
 		}
+		if hookResp, _ := b.invokeHook(ctx, request, prompt, "image"); hookResp != nil {
+			switch strings.ToLower(strings.TrimSpace(hookResp.Action)) {
+			case channel.ActionReply:
+				if hookResp.Reply != "" && !hookResp.Silent {
+					for _, chunk := range channel.Chunk(hookResp.Reply, policy.EffectiveTextChunkLimit()) {
+						b.reply(ctx, request.ChatID, chunk)
+					}
+				}
+				return
+			case channel.ActionDrop, channel.ActionIgnore:
+				return
+			case channel.ActionModify:
+				if hookResp.Prompt != "" {
+					prompt = hookResp.Prompt
+				}
+			default:
+				if hookResp.Prompt != "" {
+					prompt = hookResp.Prompt
+				}
+			}
+		}
 		done := make(chan struct{})
 		go b.keepTyping(ctx, request.ChatID, done)
 		var answer string
@@ -705,6 +750,7 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 			b.reply(ctx, request.ChatID, naturalError(runErr, lang))
 			return
 		}
+		b.notifyHookTurnCompleted(ctx, request, prompt, answer)
 		if channel.Silent(answer) {
 			return
 		}
@@ -742,21 +788,44 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 			}
 			builder.WriteString(channel.FormatQuotedPrompt(quoted, defaultPrompt))
 		}
+		pdfPrompt := builder.String()
+		if hookResp, _ := b.invokeHook(ctx, request, pdfPrompt, "document"); hookResp != nil {
+			switch strings.ToLower(strings.TrimSpace(hookResp.Action)) {
+			case channel.ActionReply:
+				if hookResp.Reply != "" && !hookResp.Silent {
+					for _, chunk := range channel.Chunk(hookResp.Reply, policy.EffectiveTextChunkLimit()) {
+						b.reply(ctx, request.ChatID, chunk)
+					}
+				}
+				return
+			case channel.ActionDrop, channel.ActionIgnore:
+				return
+			case channel.ActionModify:
+				if hookResp.Prompt != "" {
+					pdfPrompt = hookResp.Prompt
+				}
+			default:
+				if hookResp.Prompt != "" {
+					pdfPrompt = hookResp.Prompt
+				}
+			}
+		}
 		encoded := base64.StdEncoding.EncodeToString(data)
 		done := make(chan struct{})
 		go b.keepTyping(ctx, request.ChatID, done)
 		var answer string
 		var runErr error
 		if imgAgent, ok := b.agent.(ImageAgent); ok {
-			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, builder.String(), "application/pdf", encoded, b.channelProgress(ctx, request.ChatID))
+			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, pdfPrompt, "application/pdf", encoded, b.channelProgress(ctx, request.ChatID))
 		} else {
-			answer, runErr = b.agent.RunPrompt(ctx, request, builder.String(), b.channelProgress(ctx, request.ChatID))
+			answer, runErr = b.agent.RunPrompt(ctx, request, pdfPrompt, b.channelProgress(ctx, request.ChatID))
 		}
 		close(done)
 		if runErr != nil {
 			b.reply(ctx, request.ChatID, naturalError(runErr, lang))
 			return
 		}
+		b.notifyHookTurnCompleted(ctx, request, pdfPrompt, answer)
 		if channel.Silent(answer) {
 			return
 		}
@@ -925,6 +994,11 @@ func (b *Bot) runAudio(ctx context.Context, request channel.Request, audioMsg *w
 	}
 }
 
+type cachedGroupName struct {
+	name      string
+	fetchedAt time.Time
+}
+
 // requestFrom normalizes one WhatsApp message into the shared request.
 func (b *Bot) requestFrom(evt *events.Message) channel.Request {
 	info := evt.Info
@@ -932,23 +1006,114 @@ func (b *Bot) requestFrom(evt *events.Message) channel.Request {
 	if !info.SenderAlt.IsEmpty() {
 		senderAlt = info.SenderAlt.ToNonAD().String()
 	} else if b.client != nil && b.client.Store != nil && b.client.Store.LIDs != nil {
-		if alt, err := b.client.Store.GetAltJID(context.Background(), info.Sender.ToNonAD()); err == nil && !alt.IsEmpty() {
+		lookupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if alt, err := b.client.Store.GetAltJID(lookupCtx, info.Sender.ToNonAD()); err == nil && !alt.IsEmpty() {
 			senderAlt = alt.ToNonAD().String()
 		}
+		cancel()
+	}
+	isGroup := info.IsGroup || info.Chat.Server == types.GroupServer
+	senderName := strings.TrimSpace(info.PushName)
+	if senderName == "" {
+		senderName = b.contactDisplayName(info.Sender.ToNonAD(), senderAlt)
+	}
+	chatName := ""
+	if isGroup {
+		chatName = b.groupDisplayName(info.Chat.ToNonAD())
+	} else {
+		chatName = senderName
 	}
 	rawMsg := unwrapMessage(evt.Message)
 	request := channel.Request{
 		Channel:    config.ChannelWhatsApp,
 		Account:    b.accountName(),
-		ChatID:     info.Chat.String(),
-		IsGroup:    info.IsGroup || info.Chat.Server == types.GroupServer,
+		ChatID:     info.Chat.ToNonAD().String(),
+		ChatName:   chatName,
+		IsGroup:    isGroup,
 		SenderID:   info.Sender.ToNonAD().String(),
 		SenderAlt:  senderAlt,
-		SenderName: strings.TrimSpace(info.PushName),
+		SenderName: senderName,
 		Text:       messageText(rawMsg),
 	}
 	request.MentionsBot = b.mentionsSelf(rawMsg)
 	return request
+}
+
+func (b *Bot) contactDisplayName(jid types.JID, alt string) string {
+	if b.client == nil || b.client.Store == nil || b.client.Store.Contacts == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	candidates := []types.JID{jid}
+	if altJID, err := types.ParseJID(alt); err == nil && !altJID.IsEmpty() {
+		candidates = append(candidates, altJID.ToNonAD())
+	}
+	for _, candidate := range candidates {
+		if candidate.IsEmpty() {
+			continue
+		}
+		contact, err := b.client.Store.Contacts.GetContact(ctx, candidate)
+		if err != nil || !contact.Found {
+			continue
+		}
+		for _, name := range []string{contact.FullName, contact.PushName, contact.BusinessName, contact.FirstName} {
+			if trimmed := strings.TrimSpace(name); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func (b *Bot) groupDisplayName(groupJID types.JID) string {
+	if b.client == nil || groupJID.IsEmpty() || groupJID.Server != types.GroupServer {
+		return ""
+	}
+	key := groupJID.String()
+	b.groupNameMu.Lock()
+	if cached, ok := b.groupNames[key]; ok && time.Since(cached.fetchedAt) < 10*time.Minute {
+		b.groupNameMu.Unlock()
+		return cached.name
+	}
+	b.groupNameMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	info, err := b.client.GetGroupInfo(ctx, groupJID)
+	name := ""
+	if err == nil && info != nil {
+		name = strings.TrimSpace(info.Name)
+	}
+	b.groupNameMu.Lock()
+	if b.groupNames == nil {
+		b.groupNames = make(map[string]cachedGroupName)
+	}
+	b.groupNames[key] = cachedGroupName{name: name, fetchedAt: time.Now()}
+	b.groupNameMu.Unlock()
+	return name
+}
+
+// ResolveAltJID looks up a local phone/LID mapping in the whatsmeow store so
+// peer listings can display a phone number alongside an opaque @lid JID.
+func (b *Bot) ResolveAltJID(ctx context.Context, rawJID string) string {
+	if b == nil || b.client == nil || b.client.Store == nil || b.client.Store.LIDs == nil {
+		return ""
+	}
+	jid, err := types.ParseJID(strings.TrimSpace(rawJID))
+	if err != nil || jid.IsEmpty() {
+		return ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	alt, err := b.client.Store.GetAltJID(lookupCtx, jid.ToNonAD())
+	if err != nil || alt.IsEmpty() {
+		return ""
+	}
+	return alt.ToNonAD().String()
 }
 
 // A LID-only message on a newly linked device may have no local phone
@@ -1077,38 +1242,38 @@ func (b *Bot) mayPair(policy config.ChannelAccount, request channel.Request) boo
 }
 
 // SenderLanguage reports the chat language from the sender's phone prefix,
-// which is the one identity a linked-device chat reliably carries.
+// which is the one identity a linked-device chat reliably carries. Opaque
+// WhatsApp LIDs (@lid) and group JIDs (@g.us) are not phone numbers and are
+// skipped so a random LID starting with "62" is not misclassified.
 func SenderLanguage(request channel.Request) string {
-	sender := request.SenderID
-	if idx := strings.Index(sender, "@"); idx > 0 {
-		sender = sender[:idx]
-	}
-	var digits strings.Builder
-	for _, r := range sender {
-		if r >= '0' && r <= '9' {
-			digits.WriteRune(r)
-		}
-	}
-	phone := digits.String()
-	if strings.HasPrefix(phone, "62") {
-		return "id"
-	}
-	if request.SenderAlt != "" {
-		alt := request.SenderAlt
-		if idx := strings.Index(alt, "@"); idx > 0 {
-			alt = alt[:idx]
-		}
-		var altDigits strings.Builder
-		for _, r := range alt {
-			if r >= '0' && r <= '9' {
-				altDigits.WriteRune(r)
-			}
-		}
-		if strings.HasPrefix(altDigits.String(), "62") {
+	for _, candidate := range []string{request.SenderID, request.SenderAlt} {
+		phone := phoneDigitsIfPhoneJID(candidate)
+		if strings.HasPrefix(phone, "62") {
 			return "id"
 		}
 	}
 	return "en"
+}
+
+func phoneDigitsIfPhoneJID(raw string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" {
+		return ""
+	}
+	user, domain, hasDomain := strings.Cut(trimmed, "@")
+	if hasDomain && domain != "s.whatsapp.net" && domain != "c.us" && domain != "hosted" {
+		return ""
+	}
+	if colon := strings.IndexByte(user, ':'); colon >= 0 {
+		user = user[:colon]
+	}
+	var digits strings.Builder
+	for _, r := range user {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		}
+	}
+	return digits.String()
 }
 
 func (b *Bot) pairingPrompt(request channel.Request) string {
@@ -1145,8 +1310,18 @@ func (b *Bot) Connected() bool {
 // NormalizeJID converts a phone number or JID string into a standard WhatsApp JID.
 func NormalizeJID(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || strings.Contains(trimmed, "@") {
-		return trimmed
+	if trimmed == "" {
+		return ""
+	}
+	if user, domain, ok := strings.Cut(trimmed, "@"); ok {
+		domain = strings.ToLower(strings.TrimSpace(domain))
+		if colon := strings.IndexByte(user, ':'); colon > 0 && domain != types.GroupServer {
+			user = user[:colon]
+		}
+		if domain == "c.us" {
+			domain = types.DefaultUserServer
+		}
+		return user + "@" + domain
 	}
 	var digits strings.Builder
 	for _, r := range trimmed {
@@ -1188,6 +1363,14 @@ func (b *Bot) SendTo(ctx context.Context, chatID, text string) error {
 	if err != nil {
 		return fmt.Errorf("bad chat id %q: %w", chatID, err)
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	for _, chunk := range channel.Chunk(formatted, b.policySnapshot().EffectiveTextChunkLimit()) {
 		if err := channel.WaitGuestOutbound(ctx); err != nil {
 			return err
@@ -1225,6 +1408,14 @@ func (b *Bot) SendFileTo(ctx context.Context, chatID, filename string, data []by
 	jid, err := types.ParseJID(chatID)
 	if err != nil {
 		return fmt.Errorf("bad chat id %q: %w", chatID, err)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
 	}
 	upload := func(mediaType whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
 		if uploadHook != nil {
@@ -1366,9 +1557,12 @@ func (b *Bot) reply(ctx context.Context, chatID, text string) {
 		return
 	}
 	sendCtx := ctx
+	var cancel context.CancelFunc
 	if sendCtx == nil || sendCtx.Err() != nil {
-		var cancel context.CancelFunc
 		sendCtx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+	} else if _, hasDeadline := sendCtx.Deadline(); !hasDeadline {
+		sendCtx, cancel = context.WithTimeout(sendCtx, 30*time.Second)
 		defer cancel()
 	}
 	_, err = b.client.SendMessage(sendCtx, jid, &waE2E.Message{Conversation: proto.String(formatted)})
@@ -1396,7 +1590,9 @@ func (b *Bot) keepTyping(ctx context.Context, chatID string, done <-chan struct{
 	for {
 		select {
 		case <-done:
-			_ = b.client.SendChatPresence(context.Background(), jid, types.ChatPresencePaused, types.ChatPresenceMediaText)
+			pauseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = b.client.SendChatPresence(pauseCtx, jid, types.ChatPresencePaused, types.ChatPresenceMediaText)
+			cancel()
 			return
 		case <-ctx.Done():
 			return

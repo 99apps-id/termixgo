@@ -45,6 +45,7 @@ func TestDecideAppliesAccountPolicy(t *testing.T) {
 		{"open dm", config.ChannelAccount{Enabled: true, DMPolicy: config.DMPolicyOpen}, Request{SenderID: "555"}, true, false, "open DMs"},
 		{"denied dm", config.ChannelAccount{Enabled: true, DMPolicy: config.DMPolicyDeny}, Request{SenderID: "555"}, false, false, "DMs are denied"},
 		{"pairing waits", config.ChannelAccount{Enabled: true, DMPolicy: config.DMPolicyPairing}, Request{SenderID: "555"}, false, false, "waiting for pairing approval"},
+		{"pairing approved via allowlist", config.ChannelAccount{Enabled: true, DMPolicy: config.DMPolicyPairing, AllowFrom: []string{"555"}}, Request{SenderID: "555"}, true, false, "allowlisted"},
 		{"group replies off", config.ChannelAccount{Enabled: true, GroupPolicy: config.GroupPolicyDisabled}, Request{IsGroup: true, MentionsBot: true}, false, false, "group replies are disabled"},
 		{"group all without mention", config.ChannelAccount{Enabled: true, GroupPolicy: config.GroupPolicyAll}, Request{IsGroup: true, ChatID: "-100"}, true, false, "group"},
 		{"group allowlist", config.ChannelAccount{Enabled: true, GroupPolicy: config.GroupPolicyAll, GroupAllowFrom: []string{"-200"}}, Request{IsGroup: true, ChatID: "-100"}, false, false, "group is not on the allowlist"},
@@ -169,6 +170,46 @@ func TestPairingStoreLifecycle(t *testing.T) {
 	}
 	if _, ok := reopened.Deny("000000"); ok {
 		t.Errorf("denying an unknown code must report nothing")
+	}
+}
+
+func TestPairingStoreCrossProcessReloadAndLIDSeparation(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	path, err := DefaultPairingPath()
+	if err != nil {
+		t.Fatalf("DefaultPairingPath: %v", err)
+	}
+	serveStore, err := OpenPairingStore(path)
+	if err != nil {
+		t.Fatalf("OpenPairingStore: %v", err)
+	}
+	first, created := serveStore.Request(config.ChannelWhatsApp, "default", "62812345@s.whatsapp.net", "Budi")
+	if !created {
+		t.Fatal("expected initial request to be created")
+	}
+	// A WhatsApp LID with the same digits must not collide with a phone JID.
+	lidReq, lidCreated := serveStore.Request(config.ChannelWhatsApp, "default", "62812345@lid", "Other")
+	if !lidCreated || lidReq.Code == first.Code {
+		t.Fatalf("LID collided with phone JID: lidCreated=%v lidCode=%q firstCode=%q", lidCreated, lidReq.Code, first.Code)
+	}
+
+	// Simulate a separate CLI process approving the first request on disk.
+	cliStore, err := OpenPairingStore(path)
+	if err != nil {
+		t.Fatalf("OpenPairingStore CLI: %v", err)
+	}
+	if _, ok := cliStore.Approve(first.Code); !ok {
+		t.Fatal("CLI store failed to approve request")
+	}
+
+	// The long-running serveStore must reload from disk and not resurrect the approved request.
+	if _, createdThird := serveStore.Request(config.ChannelWhatsApp, "default", "62899999@s.whatsapp.net", "Siti"); !createdThird {
+		t.Fatal("expected third request to be created")
+	}
+	for _, pending := range serveStore.Pending() {
+		if pending.Code == first.Code {
+			t.Fatalf("approved request %q was resurrected by stale in-memory store", first.Code)
+		}
 	}
 }
 

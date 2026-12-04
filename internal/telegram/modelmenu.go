@@ -48,12 +48,19 @@ func (b *Bot) activeProviders() []provider.Provider {
 	return providersWithModels()
 }
 
+// maxCallbackDataBytes is Telegram's hard ceiling for inline button callback_data.
+const maxCallbackDataBytes = 64
+
 // buttonsKeyboard pairs labels with callback values, two buttons per row.
 func buttonsKeyboard(prefix string, labels, values []string) *InlineKeyboard {
 	keyboard := &InlineKeyboard{InlineKeyboard: [][]InlineButton{}}
 	row := []InlineButton{}
 	for index := range values {
-		row = append(row, InlineButton{Text: labels[index], CallbackData: prefix + values[index]})
+		data := prefix + values[index]
+		if len(data) > maxCallbackDataBytes {
+			continue
+		}
+		row = append(row, InlineButton{Text: labels[index], CallbackData: data})
 		if len(row) == 2 {
 			keyboard.InlineKeyboard = append(keyboard.InlineKeyboard, row)
 			row = []InlineButton{}
