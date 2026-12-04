@@ -276,14 +276,16 @@ func TestCatalogueCopilotUsesLiveModelIDs(t *testing.T) {
 		"copilot-gpt-5.2", "copilot-claude-sonnet-4.6", "copilot-claude-opus-4.7",
 		"copilot-claude-opus-4.6", "copilot-gemini-3.1-pro", "copilot-gemini-2.5-pro",
 		"copilot-grok-code-fast-1",
+		// Copilot answers these with 400 "has been deprecated and is no longer
+		// available" when each is requested.
+		"copilot-gpt-5.4", "copilot-gpt-5.4-mini", "copilot-gpt-5.6-terra",
+		"copilot-gemini-3.6-flash", "copilot-gemini-3.5-flash",
 	} {
 		if _, ok := ModelByID(id); ok {
 			t.Errorf("%s is not in the live Copilot catalogue and must not be offered", id)
 		}
 	}
 	cases := map[string]string{
-		"copilot-gpt-5.4":           "gpt-5.4",
-		"copilot-gpt-5.4-mini":      "gpt-5.4-mini",
 		"copilot-claude-sonnet-5-5": "claude-sonnet-5.5",
 		"copilot-claude-haiku-4-5":  "claude-haiku-4.5",
 		"copilot-gemini-3.8-flash":  "gemini-3.8-flash",

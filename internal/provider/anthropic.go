@@ -17,10 +17,12 @@ import (
 
 // The Claude Code CLI identity an OAuth token is entitled to. The beta list
 // matches what the current CLI sends; the first entry is what unlocks an
-// OAuth bearer at all. Both were captured from the installed CLI 2.1.325
-// against a local endpoint.
+// OAuth bearer at all. The headers and body were captured from the installed
+// CLI 2.1.325 and the latest release 2.1.336 against a local endpoint, and the
+// two are identical apart from the version-bearing values: 2.1.336 is the
+// latest published @anthropic-ai/claude-code.
 const (
-	defaultClaudeCLIVersion = "2.1.325"
+	defaultClaudeCLIVersion = "2.1.336"
 	claudeCodeIdentity      = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
 )
 
@@ -964,7 +966,8 @@ func withClaudeCodeIdentityBlocks(system any) []map[string]any {
 // claudeFingerprintSalt and claudeFingerprintIndexes are the constants the
 // Claude Code client mixes into the build fingerprint it advertises in the
 // billing header. They were recovered by matching the client's own header for
-// a known prompt: version 2.1.325 and the text "say hi" produce 382.
+// a known prompt: version 2.1.325 and the text "say hi" produce 382, and
+// "say ok" produces f16 on 2.1.325 and bc3 on 2.1.336.
 const claudeFingerprintSalt = "59cf53e54c78"
 
 var claudeFingerprintIndexes = [...]int{4, 7, 20}

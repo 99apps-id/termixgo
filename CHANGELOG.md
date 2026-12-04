@@ -6,6 +6,41 @@ All notable changes to Termixgo are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- **Client identities follow the latest releases.** Claude Code moves to 2.1.336
+  and Codex to 0.174.0, the current published versions. Both were captured on a
+  local endpoint next to the installed clients (Claude 2.1.325, Codex 0.146.0):
+  the Claude request is identical apart from its version values, and the build
+  fingerprint reproduces the real `cc_version` suffix for the new release.
+  Antigravity stays on agy 1.5.15, which is the latest release and sends the same
+  User-Agent and account calls termixgo builds; the Antigravity IDE (2.9.0) is
+  not an identity termixgo presents.
+- **Codex requests carry `client_metadata`.** The body repeats the session,
+  thread, turn, installation and window ids and the turn metadata, as both
+  captured releases do. A backend that refuses the field gets the request again
+  without it.
+- **Muse identity follows the installed Muse Code 1.4.25.** The User-Agent now
+  carries the CLI's build id, `muse-build/1.4.25 (non-interactive; <os>-<arch>;
+  build 277a7fe7...)`, and every Responses request sends the W3C `traceparent`
+  header a real `muse exec` sends.
+
+### Fixed
+
+- **Copilot Claude Haiku 4.5.** The request no longer carries `output_config.effort`,
+  which Copilot refuses for that model with 400, as the direct Claude route
+  already left it out.
+- **Dead Copilot models.** `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.6-terra`,
+  `gemini-3.6-flash` and `gemini-3.5-flash` answer "deprecated and no longer
+  available" and are no longer offered.
+
+### Notes
+
+- Not mirrored on purpose: Codex 0.174.0's `X-Codex-Exclude`,
+  `X-Codex-Exclude-Stream-Fields` and `X-Codex-Beta-Features` headers and its
+  `text.verbosity` field change what the backend returns, so they are a behaviour
+  choice and not an identity.
+
 ## 0.2.14 - 2026-11-27
 
 ### Added

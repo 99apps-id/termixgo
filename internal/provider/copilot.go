@@ -59,8 +59,13 @@ func (c *copilotClient) Stream(ctx context.Context, req ChatRequest, emit func(S
 		if len(req.Tools) > 0 {
 			payload["tools"] = encodeAnthropicTools(req.Tools)
 		}
-		if effort := anthropicEffort(req.Model, req.Effort); effort != "" {
-			payload["output_config"] = map[string]any{"effort": effort}
+		// Haiku 4.5 predates reasoning effort: Copilot answers output_config.effort
+		// on it with 400 "does not support reasoning effort", and the Claude Code
+		// client never sends it one, so it is left out here as on the direct route.
+		if !isHaiku45(req.Model) {
+			if effort := anthropicEffort(req.Model, req.Effort); effort != "" {
+				payload["output_config"] = map[string]any{"effort": effort}
+			}
 		}
 		return anthropicCli.streamWithURL(ctx, url, headers, payload, emit, nil)
 	}

@@ -11,8 +11,10 @@ import (
 
 // codexCLIVersion is the Codex CLI release whose identity the ChatGPT backend
 // expects. It gates access to the newer models, so it is sent in both the
-// User-Agent and the version header.
-const codexCLIVersion = "0.171.0"
+// User-Agent and the version header. 0.174.0 is the latest published @openai/codex;
+// its requests were captured on a local endpoint and carry the same body
+// fields and header set as 0.146.0 apart from the version-bearing values.
+const codexCLIVersion = "0.174.0"
 
 // codexClient speaks the Responses API served by the ChatGPT backend for a
 // Codex login. It is not chat-completions: the request carries input items and
@@ -104,6 +106,8 @@ func (c *codexClient) Stream(ctx context.Context, req ChatRequest, emit func(Str
 
 	key := c.currentKey()
 	thread := c.threadID()
+	turn := uuidV7()
+	turnMetadata := codexTurnMetadata(thread, turn)
 	headers := map[string]string{
 		"Authorization": "Bearer " + key,
 		"Accept":        "text/event-stream",
@@ -116,7 +120,7 @@ func (c *codexClient) Stream(ctx context.Context, req ChatRequest, emit func(Str
 		// turn metadata below.
 		"X-Client-Request-Id":   thread,
 		"X-Codex-Window-Id":     thread + ":0",
-		"X-Codex-Turn-Metadata": codexTurnMetadata(thread, uuidV7()),
+		"X-Codex-Turn-Metadata": turnMetadata,
 		// The working Termigo desktop client sends this on every ChatGPT
 		// request. Without it the backend answers some of the catalogue's
 		// models (a reserve id, a virtual review id) with an incomplete
@@ -135,10 +139,17 @@ func (c *codexClient) Stream(ctx context.Context, req ChatRequest, emit func(Str
 	// conversation, which keeps a long session's prefix on one cache. A
 	// backend that refuses the field gets the request again without it.
 	payload["prompt_cache_key"] = thread
+	// client_metadata repeats the ids and the turn metadata of the headers in the
+	// body, which is where the reference client puts them too.
+	payload["client_metadata"] = codexClientMetadata(thread, turn, turnMetadata)
 	response, err := c.post(ctx, c.baseURL+"/responses", headers, payload)
-	if err != nil && rejectsField(err, "prompt_cache_key") {
-		delete(payload, "prompt_cache_key")
-		response, err = c.post(ctx, c.baseURL+"/responses", headers, payload)
+	// A field the backend refuses by name is dropped and the request repeated, so
+	// an optional identity field can never cost the turn.
+	for _, field := range []string{"prompt_cache_key", "client_metadata"} {
+		if err != nil && rejectsField(err, field) {
+			delete(payload, field)
+			response, err = c.post(ctx, c.baseURL+"/responses", headers, payload)
+		}
 	}
 	if err != nil {
 		return err

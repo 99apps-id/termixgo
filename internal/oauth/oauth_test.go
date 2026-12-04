@@ -435,8 +435,8 @@ func TestClaudeOAuthSpec(t *testing.T) {
 		if spec.RedirectHost != "localhost" {
 			t.Errorf("spec.RedirectHost = %q, want 'localhost'", spec.RedirectHost)
 		}
-		if !strings.Contains(spec.UserAgent, "claude-cli/2.1.325") {
-			t.Errorf("spec.UserAgent = %q, want to contain claude-cli/2.1.325", spec.UserAgent)
+		if !strings.Contains(spec.UserAgent, "claude-cli/2.1.336") {
+			t.Errorf("spec.UserAgent = %q, want to contain claude-cli/2.1.336", spec.UserAgent)
 		}
 		if !spec.ExchangeJSON || !spec.RefreshJSON {
 			t.Errorf("spec JSON flags: exchange=%v refresh=%v, want true", spec.ExchangeJSON, spec.RefreshJSON)
@@ -550,8 +550,8 @@ func TestSpecForAliasesAndUserAgents(t *testing.T) {
 	}
 
 	t.Setenv("TERMIXGO_CLAUDE_CLI_VERSION", "invalid..ver")
-	if got := defaultClaudeUserAgent(); !strings.HasPrefix(got, "claude-cli/2.1.325 ") {
-		t.Errorf("defaultClaudeUserAgent() with invalid env = %q, want fallback 2.1.325", got)
+	if got := defaultClaudeUserAgent(); !strings.HasPrefix(got, "claude-cli/2.1.336 ") {
+		t.Errorf("defaultClaudeUserAgent() with invalid env = %q, want fallback 2.1.336", got)
 	}
 	t.Setenv("TERMIXGO_CLAUDE_CLI_VERSION", "2.1.300")
 	if got := defaultClaudeUserAgent(); !strings.HasPrefix(got, "claude-cli/2.1.300 ") {

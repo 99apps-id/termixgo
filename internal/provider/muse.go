@@ -17,9 +17,9 @@ import (
 )
 
 // museCLIVersion is the Muse Code CLI release whose identity Meta's backend
-// gates on, verified against the installed CLI (1.4.24). Native tool calls
-// are only served to a client carrying this build identity, so it travels
-// in the User-Agent on every Muse request.
+// gates on, verified against the installed CLI (1.4.25, see museidentity).
+// Native tool calls are only served to a client carrying this build identity,
+// so it travels in the User-Agent on every Muse request.
 // museUserAgent is the build identity the official CLI sends: muse-build,
 // the CLI version, the run mode and the host platform.
 var museUserAgent = museidentity.UserAgent()
@@ -262,6 +262,14 @@ func (c *museClient) modelHint(ctx context.Context, model string, err error) err
 	}
 }
 
+// museTraceparent is the W3C trace context header the CLI puts on every
+// Responses request: version 00, a fresh 128-bit trace id, a 64-bit span id and
+// the sampled flag. A real `muse exec` 1.4.25 was captured sending
+// 00-<32 hex>-<16 hex>-01, with the trace id taken from a UUID v7.
+func museTraceparent() string {
+	return "00-" + strings.ReplaceAll(uuidV7(), "-", "") + "-" + randomHex(8) + "-01"
+}
+
 // send posts a Responses request with the Muse identity headers. The set
 // mirrors the official CLI: the tbh client id, the session and thread ids
 // and the agent role are what Meta's gateway routes (and attests) on, and a
@@ -271,6 +279,7 @@ func (c *museClient) send(ctx context.Context, key string, payload map[string]an
 	headers := map[string]string{
 		"Authorization":                "Bearer " + key,
 		"User-Agent":                   museUserAgent,
+		"traceparent":                  museTraceparent(),
 		"x-client-id":                  "tbh:exec",
 		"x-tbh-session-id":             session,
 		"x-meta-ai-gateway-session-id": session,

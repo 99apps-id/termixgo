@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ import (
 // local mock the same way a packet capture of the official CLI would: the
 // User-Agent, the tbh identity headers, and the tools field.
 func TestMuseCapturesMuseCLIHeaders(t *testing.T) {
-	var ua, clientID, agentRole, threadID, sessionID, gatewaySession, rootSession string
+	var ua, clientID, agentRole, threadID, sessionID, gatewaySession, rootSession, traceparent string
 	var path string
 	var tools []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,7 @@ func TestMuseCapturesMuseCLIHeaders(t *testing.T) {
 		sessionID = r.Header.Get("x-tbh-session-id")
 		gatewaySession = r.Header.Get("x-meta-ai-gateway-session-id")
 		rootSession = r.Header.Get("x-tbh-root-session-id")
+		traceparent = r.Header.Get("traceparent")
 		var body map[string]any
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &body)
@@ -74,8 +76,12 @@ func TestMuseCapturesMuseCLIHeaders(t *testing.T) {
 	if ua != wantUA {
 		t.Errorf("User-Agent = %q, want %q", ua, wantUA)
 	}
-	if !strings.HasPrefix(ua, "muse-build/1.4.24") {
-		t.Errorf("User-Agent %q is not a muse-build 1.4.24 identity", ua)
+	if !strings.HasPrefix(ua, "muse-build/1.4.25 ") || !strings.HasSuffix(ua, "; build 277a7fe7b7a0138f86e86ee242b96cdde25dfe2b)") {
+		t.Errorf("User-Agent %q is not the muse-build 1.4.25 identity with its build id", ua)
+	}
+	// The real CLI sends a W3C trace context on every Responses request.
+	if !regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-01$`).MatchString(traceparent) {
+		t.Errorf("traceparent = %q, want 00-<32 hex>-<16 hex>-01", traceparent)
 	}
 	if clientID != "tbh:exec" {
 		t.Errorf("x-client-id = %q, want tbh:exec", clientID)

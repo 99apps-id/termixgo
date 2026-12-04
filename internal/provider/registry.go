@@ -123,10 +123,7 @@ var contextWindows = map[string]int{
 	"codex-auto-review":              272000,
 
 	// GitHub Copilot models
-	"copilot-gpt-5.4":           1050000,
-	"copilot-gpt-5.4-mini":      400000,
 	"copilot-gpt-5.3-codex":     400000,
-	"copilot-gpt-5.6-terra":     1050000,
 	"copilot-gpt-5.6-luna":      1050000,
 	"copilot-gpt-6-luna":        1050000,
 	"copilot-claude-sonnet-5-5": 1000000,
@@ -146,8 +143,6 @@ var contextWindows = map[string]int{
 	"copilot-mai-code-2":        1050000,
 	"copilot-mai-code-2-flash":  1050000,
 	"copilot-gemini-3.8-flash":  1048576,
-	"copilot-gemini-3.6-flash":  1048576,
-	"copilot-gemini-3.5-flash":  1048576,
 	"copilot-grok-4.7":          256000,
 	"copilot-kimi-k3":           256000,
 	"copilot-mai-code-1-flash":  128000,
@@ -474,9 +469,10 @@ func Models() []Model {
 		// 5.3/5.2/5.1/5-codex ids) are gone from backend-api/codex/models and
 		// return HTTP 400 "model is not supported", so they are not offered.
 		// The live catalogue is gated by client version and account: a login
-		// identifying as 0.171.0 is served the GPT-6 and GPT-5.6 lines plus
+		// identifying as 0.171.0 was served the GPT-6 and GPT-5.6 lines plus
 		// reserve and auto-review, while a newer client also lists gpt-5.5
-		// and the daybreak ids, which the Codex VSCode client serves.
+		// and the daybreak ids, which the Codex VSCode client serves. The
+		// client now identifies as the latest release, see codexCLIVersion.
 
 		// Anthropic. Fable is the Mythos tier, above Opus.
 		{ID: "claude-fable-5-2", Provider: "anthropic", Label: "Claude Fable 5.2", Description: "Flagship deep reasoning and long-horizon agentic work.", Tags: []string{"reasoning", "tools", "coding"}},
@@ -501,18 +497,13 @@ func Models() []Model {
 		// the account's live catalogue at api.githubcopilot.com/models; a Copilot
 		// account only serves the entries its policy enables, so models that a
 		// given account has disabled are not offered here.
-		{ID: "copilot-gpt-5.4", Provider: "github-copilot", Label: "GPT-5.4 (Copilot)", APIID: "gpt-5.4", Description: "Long-context frontier model through GitHub Copilot.", Tags: []string{"reasoning", "tools", "coding"}},
-		{ID: "copilot-gpt-5.4-mini", Provider: "github-copilot", Label: "GPT-5.4 Mini (Copilot)", APIID: "gpt-5.4-mini", Description: "Faster GPT-5.4 through GitHub Copilot.", Tags: []string{"fast", "tools"}},
 		{ID: "copilot-gpt-5.3-codex", Provider: "github-copilot", Label: "GPT-5.3 Codex (Copilot)", APIID: "gpt-5.3-codex", Description: "Agentic coding model through GitHub Copilot.", Tags: []string{"coding", "tools"}},
-		{ID: "copilot-gpt-5.6-terra", Provider: "github-copilot", Label: "GPT-5.6 Terra (Copilot)", APIID: "gpt-5.6-terra", Description: "Balanced GPT-5.6 through GitHub Copilot.", Tags: []string{"reasoning", "tools"}},
 		{ID: "copilot-gpt-5.6-luna", Provider: "github-copilot", Label: "GPT-5.6 Luna (Copilot)", APIID: "gpt-5.6-luna", Description: "Efficient GPT-5.6 through GitHub Copilot.", Tags: []string{"fast", "tools"}},
 		{ID: "copilot-gpt-6-luna", Provider: "github-copilot", Label: "GPT-6 Luna (Copilot)", APIID: "gpt-6-luna", Description: "Newest efficient GPT through GitHub Copilot.", Tags: []string{"fast", "tools"}},
 		{ID: "copilot-claude-sonnet-5-5", Provider: "github-copilot", Label: "Claude Sonnet 5.5 (Copilot)", APIID: "claude-sonnet-5.5", Description: "Frontier Claude through GitHub Copilot.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "copilot-claude-sonnet-5", Provider: "github-copilot", Label: "Claude Sonnet 5 (Copilot)", APIID: "claude-sonnet-5", Description: "Balanced Claude through GitHub Copilot.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "copilot-claude-haiku-4-5", Provider: "github-copilot", Label: "Claude Haiku 4.5 (Copilot)", APIID: "claude-haiku-4.5", Description: "Fast Claude through GitHub Copilot.", Tags: []string{"fast", "tools"}},
 		{ID: "copilot-gemini-3.8-flash", Provider: "github-copilot", Label: "Gemini 3.8 Flash (Copilot)", APIID: "gemini-3.8-flash", Description: "Fast Gemini through GitHub Copilot.", Tags: []string{"fast", "tools"}},
-		{ID: "copilot-gemini-3.6-flash", Provider: "github-copilot", Label: "Gemini 3.6 Flash (Copilot)", APIID: "gemini-3.6-flash", Description: "Balanced Gemini through GitHub Copilot.", Tags: []string{"fast", "tools"}},
-		{ID: "copilot-gemini-3.5-flash", Provider: "github-copilot", Label: "Gemini 3.5 Flash (Copilot)", APIID: "gemini-3.5-flash", Description: "Efficient Gemini through GitHub Copilot.", Tags: []string{"fast", "tools"}},
 		{ID: "copilot-grok-4.7", Provider: "github-copilot", Label: "Grok 4.7 (Copilot)", APIID: "grok-4.7", Description: "xAI Grok through GitHub Copilot.", Tags: []string{"reasoning", "tools"}},
 		{ID: "copilot-kimi-k3", Provider: "github-copilot", Label: "Kimi K3 (Copilot)", APIID: "kimi-k3", Description: "Moonshot Kimi through GitHub Copilot.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "copilot-claude-fable-5-2", Provider: "github-copilot", Label: "Claude Fable 5.2 (Copilot)", APIID: "claude-fable-5.2", Description: "Flagship deep reasoning through GitHub Copilot.", Tags: []string{"reasoning", "tools", "coding"}},

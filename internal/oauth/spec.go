@@ -182,7 +182,7 @@ var (
 )
 
 const (
-	defaultClaudeCLIVersion      = "2.1.325"
+	defaultClaudeCLIVersion      = "2.1.336"
 	defaultAntigravityCLIVersion = "1.5.15"
 )
 
