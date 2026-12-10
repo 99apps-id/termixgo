@@ -383,8 +383,15 @@ func (c *openAIClient) encodeMessages(req ChatRequest) []map[string]any {
 	for _, message := range req.Messages {
 		switch message.Role {
 		case RoleAssistant:
-			entry := map[string]any{"role": "assistant", "content": nullable(message.Content)}
+			// A reasoning-only turn stores no text. Encoding it as
+			// content:null with no tool_calls is rejected by strict
+			// compatible backends (vLLM answers 400 "Assistant messages
+			// must contain text, reasoning content, or tool_calls"), and
+			// one such turn in history then fails every later request.
+			// Null is only the shape for a tool-call turn.
+			entry := map[string]any{"role": "assistant", "content": message.Content}
 			if len(message.ToolCalls) > 0 {
+				entry["content"] = nullable(message.Content)
 				calls := make([]map[string]any, 0, len(message.ToolCalls))
 				for _, call := range message.ToolCalls {
 					arguments := call.Arguments

@@ -581,6 +581,49 @@ func TestNullableTurnsBlankIntoNull(t *testing.T) {
 	}
 }
 
+func TestOpenAIReasoningOnlyTurnNeverEncodesNullContent(t *testing.T) {
+	// A reasoning model can finish a turn with thinking only: no text, no
+	// tool calls. Strict compatible backends (vLLM behind LiteLLM) reject a
+	// replayed assistant message whose content is null with nothing else,
+	// so the empty turn must encode as an empty string. A tool-call turn
+	// keeps the null shape those endpoints expect.
+	recorder, server := newPayloadRecorder(t)
+	defer server.Close()
+
+	client, _ := newHTTPClient(Provider{ID: "openai-compatible/biznet", Label: "OpenAI Compatible (biznet)", Kind: KindOpenAI}, server.URL, "key")
+	collect(t, client, ChatRequest{
+		Model: "qwen3.6-35b-a3b",
+		Messages: []Message{
+			{Role: RoleUser, Content: "halo"},
+			{Role: RoleAssistant, Reasoning: "berpikir saja"},
+			{Role: RoleUser, Content: "lanjut"},
+			{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "c1", Name: "read_file", Arguments: "{}"}}},
+			{Role: RoleTool, ToolID: "c1", Content: "isi berkas"},
+		},
+		Tools: []ToolDef{readFileTool()},
+	})
+
+	body := recorder.payload(t)
+	messages := array(t, body, "messages")
+	if len(messages) != 5 {
+		t.Fatalf("messages = %d, want five turns", len(messages))
+	}
+	empty := object(t, messages[1], "messages", "1")
+	if empty["content"] == nil {
+		t.Errorf("reasoning-only assistant turn encoded content:null: %#v", empty)
+	}
+	if empty["content"] != "" {
+		t.Errorf("reasoning-only assistant content = %#v, want empty string", empty["content"])
+	}
+	toolTurn := object(t, messages[3], "messages", "3")
+	if toolTurn["content"] != nil {
+		t.Errorf("tool-call assistant content = %#v, want null", toolTurn["content"])
+	}
+	if _, ok := toolTurn["tool_calls"]; !ok {
+		t.Errorf("tool-call assistant turn lost its tool_calls: %#v", toolTurn)
+	}
+}
+
 func TestExtraHeadersOnlyForOpenRouter(t *testing.T) {
 	headers := map[string]string{}
 	extraHeaders(headers, "openrouter")
