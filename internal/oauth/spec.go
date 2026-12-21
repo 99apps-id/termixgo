@@ -182,8 +182,8 @@ var (
 )
 
 const (
-	defaultClaudeCLIVersion      = "2.1.336"
-	defaultAntigravityCLIVersion = "1.5.15"
+	defaultClaudeCLIVersion      = "2.1.352"
+	defaultAntigravityCLIVersion = "1.6.1"
 )
 
 func isDottedVersion(value string) bool {

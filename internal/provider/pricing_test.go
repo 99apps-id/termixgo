@@ -91,7 +91,6 @@ func TestVerifiedVendorRates(t *testing.T) {
 		"kimi-k2.6":      {InputPerMillion: 0.95, OutputPerMillion: 4.00},
 		"glm-5.3":        {InputPerMillion: 1.40, OutputPerMillion: 4.40},
 		"qwen3.8-27b":    {InputPerMillion: 0.50, OutputPerMillion: 3.00},
-		"qwen3.7-max":    {InputPerMillion: 2.50, OutputPerMillion: 7.50},
 		// Third-party hosts.
 		"deepinfra/kimi-k3":           {InputPerMillion: 2.85, OutputPerMillion: 14.25},
 		"deepinfra/qwen3.8-27b":       {InputPerMillion: 0.20, OutputPerMillion: 2.50},

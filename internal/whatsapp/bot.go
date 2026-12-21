@@ -66,11 +66,16 @@ type WorkspaceProvider interface {
 // Bot serves one WhatsApp account: it normalizes inbound messages, applies the
 // account policy, runs the turn through the bridge, and sends the answer.
 //
-// Replies are sent as conversation only: no tool lines, no working card, no
+// An operator chat also carries one progress message that is edited in place
+// with the turn's tool lines, the same lines the terminal and Telegram show.
+// A guest chat stays conversation only: no tool lines, no working card, no
 // file paths. The account is a person's chat, so it reads like one.
 type Bot struct {
 	client *whatsmeow.Client
 	agent  channel.Agent
+
+	progressMu sync.Mutex
+	progress   *progressTracker
 
 	mu               sync.RWMutex
 	account          string
@@ -551,7 +556,7 @@ func (b *Bot) handleMessage(ctx context.Context, evt *events.Message) {
 
 	done := make(chan struct{})
 	go b.keepTyping(ctx, request.ChatID, done)
-	answer, err := b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request.ChatID))
+	answer, err := b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request))
 	close(done)
 	if err != nil {
 		b.reply(ctx, request.ChatID, naturalError(err, lang))
@@ -658,9 +663,9 @@ func (b *Bot) runImage(ctx context.Context, request channel.Request, imageMsg *w
 	var answer string
 	var runErr error
 	if imgAgent, ok := b.agent.(ImageAgent); ok {
-		answer, runErr = imgAgent.RunPromptWithImage(ctx, request, prompt, mediaType, encoded, b.channelProgress(ctx, request.ChatID))
+		answer, runErr = imgAgent.RunPromptWithImage(ctx, request, prompt, mediaType, encoded, b.channelProgress(ctx, request))
 	} else {
-		answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request.ChatID))
+		answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request))
 	}
 	close(done)
 
@@ -741,9 +746,9 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 		var answer string
 		var runErr error
 		if imgAgent, ok := b.agent.(ImageAgent); ok {
-			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, prompt, mediaType, encoded, b.channelProgress(ctx, request.ChatID))
+			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, prompt, mediaType, encoded, b.channelProgress(ctx, request))
 		} else {
-			answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request.ChatID))
+			answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request))
 		}
 		close(done)
 		if runErr != nil {
@@ -816,9 +821,9 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 		var answer string
 		var runErr error
 		if imgAgent, ok := b.agent.(ImageAgent); ok {
-			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, pdfPrompt, "application/pdf", encoded, b.channelProgress(ctx, request.ChatID))
+			answer, runErr = imgAgent.RunPromptWithImage(ctx, request, pdfPrompt, "application/pdf", encoded, b.channelProgress(ctx, request))
 		} else {
-			answer, runErr = b.agent.RunPrompt(ctx, request, pdfPrompt, b.channelProgress(ctx, request.ChatID))
+			answer, runErr = b.agent.RunPrompt(ctx, request, pdfPrompt, b.channelProgress(ctx, request))
 		}
 		close(done)
 		if runErr != nil {
@@ -876,7 +881,7 @@ func (b *Bot) runDocument(ctx context.Context, request channel.Request, docMsg *
 
 	done := make(chan struct{})
 	go b.keepTyping(ctx, request.ChatID, done)
-	answer, err := b.agent.RunPrompt(ctx, request, finalPrompt, b.channelProgress(ctx, request.ChatID))
+	answer, err := b.agent.RunPrompt(ctx, request, finalPrompt, b.channelProgress(ctx, request))
 	close(done)
 	if err != nil {
 		b.reply(ctx, request.ChatID, naturalError(err, lang))
@@ -976,9 +981,9 @@ func (b *Bot) runAudio(ctx context.Context, request channel.Request, audioMsg *w
 	var answer string
 	var runErr error
 	if vr, ok := b.agent.(VoicePromptRunner); ok {
-		answer, runErr = vr.RunVoicePrompt(ctx, request, prompt, b.channelProgress(ctx, request.ChatID))
+		answer, runErr = vr.RunVoicePrompt(ctx, request, prompt, b.channelProgress(ctx, request))
 	} else {
-		answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request.ChatID))
+		answer, runErr = b.agent.RunPrompt(ctx, request, prompt, b.channelProgress(ctx, request))
 	}
 	close(done)
 	if runErr != nil {
@@ -1571,8 +1576,8 @@ func (b *Bot) reply(ctx context.Context, chatID, text string) {
 	}
 }
 
-// keepTyping holds the composing indicator while the turn runs, which is the
-// whole progress story on WhatsApp: a person sees "typing", then one answer.
+// keepTyping holds the composing indicator while the turn runs. An operator
+// chat also carries the edited progress message; a guest sees typing only.
 func (b *Bot) keepTyping(ctx context.Context, chatID string, done <-chan struct{}) {
 	if b.client == nil {
 		return
@@ -1602,15 +1607,103 @@ func (b *Bot) keepTyping(ctx context.Context, chatID string, done <-chan struct{
 	}
 }
 
-// channelProgress renews the composing presence whenever a progress event arrives.
-func (b *Bot) channelProgress(ctx context.Context, chatID string) func(string) {
+// channelProgress renews the composing presence whenever a progress event
+// arrives, and for an operator chat it also mirrors the line onto the chat's
+// progress message, so a WhatsApp operator watches tool calls the way the
+// terminal and Telegram show them. A guest chat never sees a tool line.
+func (b *Bot) channelProgress(ctx context.Context, request channel.Request) func(string) {
 	return func(line string) {
-		if b.client != nil && chatID != "" {
-			if jid, err := types.ParseJID(chatID); err == nil {
+		if b.client != nil && request.ChatID != "" {
+			if jid, err := types.ParseJID(request.ChatID); err == nil {
 				_ = b.client.SendChatPresence(ctx, jid, types.ChatPresenceComposing, types.ChatPresenceMediaText)
 			}
 		}
+		if request.Admin {
+			b.progressTracker().show(ctx, request.ChatID, line)
+		}
 	}
+}
+
+// progressTracker keeps one editable progress message per chat: the first
+// real status line of a turn sends it, later lines edit it in place, and the
+// opening "Working..." signal of the next turn clears the previous message ID
+// without sending a placeholder message. Send and edit are fields so the
+// sequencing is testable without a linked device.
+type progressTracker struct {
+	mu   sync.Mutex
+	ids  map[string]types.MessageID
+	send func(ctx context.Context, chatID, text string) (types.MessageID, error)
+	edit func(ctx context.Context, chatID string, id types.MessageID, text string) error
+}
+
+func (t *progressTracker) show(ctx context.Context, chatID, line string) {
+	if t == nil || chatID == "" || strings.TrimSpace(line) == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ids == nil {
+		t.ids = map[string]types.MessageID{}
+	}
+	if strings.TrimSpace(line) == "Working..." {
+		delete(t.ids, chatID)
+		return
+	}
+	if id, ok := t.ids[chatID]; ok && t.edit != nil {
+		if err := t.edit(ctx, chatID, id, line); err == nil {
+			return
+		}
+		delete(t.ids, chatID)
+	}
+	if t.send == nil {
+		return
+	}
+	if id, err := t.send(ctx, chatID, line); err == nil && id != "" {
+		t.ids[chatID] = id
+	}
+}
+
+// progressTracker returns the bot's tracker, building it on first use. Bots
+// assembled by hand in tests have none until a progress line arrives, and a
+// bot without a client gets one whose sends simply never happen.
+func (b *Bot) progressTracker() *progressTracker {
+	b.progressMu.Lock()
+	defer b.progressMu.Unlock()
+	if b.progress == nil {
+		b.progress = &progressTracker{
+			ids:  map[string]types.MessageID{},
+			send: b.sendProgressMessage,
+			edit: b.editProgressMessage,
+		}
+	}
+	return b.progress
+}
+
+func (b *Bot) sendProgressMessage(ctx context.Context, chatID, text string) (types.MessageID, error) {
+	if b.client == nil {
+		return "", errors.New("no WhatsApp client available")
+	}
+	jid, err := types.ParseJID(NormalizeJID(chatID))
+	if err != nil {
+		return "", err
+	}
+	resp, err := b.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+	if err != nil {
+		return "", err
+	}
+	return resp.ID, nil
+}
+
+func (b *Bot) editProgressMessage(ctx context.Context, chatID string, id types.MessageID, text string) error {
+	if b.client == nil {
+		return errors.New("no WhatsApp client available")
+	}
+	jid, err := types.ParseJID(NormalizeJID(chatID))
+	if err != nil {
+		return err
+	}
+	_, err = b.client.SendMessage(ctx, jid, b.client.BuildEdit(jid, id, &waE2E.Message{Conversation: proto.String(text)}))
+	return err
 }
 
 // markRead acknowledges an incoming message as read on WhatsApp.

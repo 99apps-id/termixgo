@@ -158,6 +158,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return runCompletion(args[1:], stdout)
 	case "health":
 		return runHealth(stdout)
+	case "changelog":
+		return runChangelog(stdout)
 	case "clean-snapshots":
 		return runCleanSnapshots(args[1:], stdout)
 	case "doctor":
@@ -213,6 +215,9 @@ type runOptions struct {
 	agent  string
 	effort string
 	files  []string
+	// allowTools and denyTools narrow the registry for this run only.
+	allowTools []string
+	denyTools  []string
 	// title, continueLast and session make the run keep a session file. Without
 	// any of them a run leaves nothing behind.
 	title        string
@@ -262,6 +267,16 @@ func parseRunArgs(args []string) (runOptions, error) {
 			var path string
 			if path, err = value(); err == nil {
 				opts.files = append(opts.files, path)
+			}
+		case "--allow-tools":
+			var list string
+			if list, err = value(); err == nil {
+				opts.allowTools = splitToolList(list)
+			}
+		case "--deny-tools":
+			var list string
+			if list, err = value(); err == nil {
+				opts.denyTools = splitToolList(list)
 			}
 		default:
 			words = append(words, arg)
@@ -333,6 +348,8 @@ func runOnce(opts runOptions, stdout, stderr io.Writer) error {
 		Files:       opts.files,
 		AutoApprove: opts.autoApprove,
 		JSON:        opts.json,
+		ToolsAllow:  opts.allowTools,
+		ToolsDeny:   opts.denyTools,
 	}, stdout)
 }
 
@@ -622,6 +639,49 @@ func runEndpoint(args []string, stdout io.Writer) error {
 // slugifyEndpointName lowers, trims, replaces whitespace runs with '-', and
 // drops characters outside [a-z0-9._-].
 func slugifyEndpointName(name string) string { return provider.SlugifyEndpointName(name) }
+
+// runChangelog prints the release notes. The file travels beside the binary
+// in a release archive and lives at the repository root in a source checkout,
+// so both the executable's directory and the working directory are searched
+// upward.
+func runChangelog(stdout io.Writer) error {
+	candidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Dir(exe))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, cwd)
+	}
+	for _, start := range candidates {
+		dir := start
+		for {
+			data, err := os.ReadFile(filepath.Join(dir, "CHANGELOG.md"))
+			if err == nil {
+				fmt.Fprint(stdout, string(data))
+				return nil
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return fmt.Errorf("CHANGELOG.md was not found near the binary or the working directory")
+}
+
+// splitToolList parses a comma- or space-separated tool list, the way Claude
+// Code's --allowedTools reads one. Empty items are dropped so a trailing
+// comma cannot become an empty tool name.
+func splitToolList(list string) []string {
+	var out []string
+	for _, item := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
 
 func runTrust(args []string, stdout io.Writer) error {
 	cfg, err := config.Load()
@@ -1778,9 +1838,85 @@ func runSessions(args []string, stdout io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "Renamed session %s to %q\n", summary.ID, summary.Title)
 		return nil
+	case "fork":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: termixgo sessions fork <id> [--title <title>]")
+		}
+		title := ""
+		for i := 2; i < len(args); i++ {
+			if args[i] == "--title" && i+1 < len(args) {
+				title = args[i+1]
+				i++
+			}
+		}
+		summary, err := agent.ForkSession(args[1], title)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Forked session %s to %s\n", args[1], summary.ID)
+		return nil
+	case "clean":
+		olderThan := 30 * 24 * time.Hour
+		dryRun := false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--older-than":
+				if i+1 >= len(args) {
+					return fmt.Errorf("usage: termixgo sessions clean [--older-than <age>] [--dry-run]")
+				}
+				parsed, err := parseOlderThan(args[i+1])
+				if err != nil {
+					return err
+				}
+				olderThan = parsed
+				i++
+			case "--dry-run":
+				dryRun = true
+			}
+		}
+		if dryRun {
+			count, err := agent.CleanSessionsInDryRun(olderThan)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "%d session(s) older than %s would be deleted\n", count, olderThan)
+			return nil
+		}
+		deleted, err := agent.CleanSessions(olderThan)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Deleted %d session(s) older than %s\n", deleted, olderThan)
+		return nil
 	default:
-		return fmt.Errorf("unknown sessions action %q; use list, search, export, delete, or rename", action)
+		return fmt.Errorf("unknown sessions action %q; use list, search, export, delete, rename, fork, or clean", action)
 	}
+}
+
+// parseOlderThan parses an age like 30d, 12h or 45m. time.ParseDuration
+// covers everything below a day; days and weeks are converted here because
+// a session cleanup window is naturally expressed in days.
+func parseOlderThan(raw string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(raw)
+	if rest, ok := strings.CutSuffix(trimmed, "d"); ok {
+		days, err := strconv.Atoi(strings.TrimSpace(rest))
+		if err != nil || days <= 0 {
+			return 0, fmt.Errorf("cannot parse age %q: use a count with d, h, m or s, for example 30d", raw)
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	if rest, ok := strings.CutSuffix(trimmed, "w"); ok {
+		weeks, err := strconv.Atoi(strings.TrimSpace(rest))
+		if err != nil || weeks <= 0 {
+			return 0, fmt.Errorf("cannot parse age %q: use a count with d, h, m or s, for example 30d", raw)
+		}
+		return time.Duration(weeks) * 7 * 24 * time.Hour, nil
+	}
+	parsed, err := time.ParseDuration(trimmed)
+	if err != nil || parsed <= 0 {
+		return 0, fmt.Errorf("cannot parse age %q: use a count with d, h, m or s, for example 30d", raw)
+	}
+	return parsed, nil
 }
 
 // runWorker lists the background coding workers and whether each is ready.
@@ -2273,11 +2409,14 @@ Usage:
   termixgo -c, --continue         Continue the most recent session
   termixgo setup                  Start the UI in the onboarding wizard
   termixgo run [--yes] [--json] [-m <model>] [--agent <name>] [--effort <level>]
-               [-f <file>]... [--title <t>] [-c | -s <id>] "<prompt>"
+               [-f <file>]... [--title <t>] [-c | -s <id>]
+               [--allow-tools <list>] [--deny-tools <list>] "<prompt>"
                                   Run one prompt and stream the answer (plain text or NDJSON).
                                   -m, --agent and --effort apply to this run only. -f attaches
                                   an image or document. --title, -c (continue the last session
-                                  of this folder) and -s keep the run as a saved session
+                                  of this folder) and -s keep the run as a saved session.
+                                  --allow-tools/--deny-tools narrow the tools to a comma-
+                                  or space-separated list for this run only.
   termixgo -p, --print "<prompt>" Print answer directly to stdout (non-interactive)
   termixgo eval [run|list] [--suite <file>] [--task <id>] [--json]
                                   Run evaluation benchmark suites and compute pass rate
@@ -2328,6 +2467,7 @@ Usage:
   termixgo clean-snapshots [--keep N] [--dry-run]
                                   Prune old file snapshots to free disk space
   termixgo doctor [--fix]         Inspect and repair configuration and state permissions
+  termixgo changelog              Print the release notes shipped in this binary
   termixgo version                Print the version
   termixgo help                   Show this help
 

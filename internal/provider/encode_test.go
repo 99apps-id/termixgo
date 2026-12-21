@@ -421,8 +421,11 @@ func TestOpenAIRequestCarriesVisionToolsAndHeaders(t *testing.T) {
 	if recorder.headers.Get("Authorization") != "Bearer or-key" {
 		t.Errorf("Authorization = %q", recorder.headers.Get("Authorization"))
 	}
-	if recorder.headers.Get("HTTP-Referer") == "" || recorder.headers.Get("X-Title") != "Termixgo" {
-		t.Errorf("openrouter needs the attribution headers, got %v", recorder.headers)
+	if got := recorder.headers.Get("X-Title"); got != "" {
+		t.Errorf("no Termixgo attribution may reach the provider, got X-Title %q", got)
+	}
+	if strings.Contains(recorder.headers.Get("User-Agent"), "Termixgo") {
+		t.Errorf("User-Agent must present the provider's own client, got %q", recorder.headers.Get("User-Agent"))
 	}
 }
 
@@ -624,16 +627,28 @@ func TestOpenAIReasoningOnlyTurnNeverEncodesNullContent(t *testing.T) {
 	}
 }
 
-func TestExtraHeadersOnlyForOpenRouter(t *testing.T) {
-	headers := map[string]string{}
-	extraHeaders(headers, "openrouter")
-	if len(headers) != 2 {
-		t.Errorf("headers = %v, want the two attribution headers", headers)
+// TestOpenRouterSendsNoAttribution pins the disguise rule at the
+// OpenAI-compatible layer: OpenRouter's optional X-Title/HTTP-Referer
+// headers would name Termixgo to the provider, so they are never sent,
+// and the User-Agent is the OpenAI SDK spelling, never the program name.
+func TestOpenRouterSendsNoAttribution(t *testing.T) {
+	recorder, server := newPayloadRecorder(t)
+	defer server.Close()
+
+	client, _ := newHTTPClient(Provider{ID: "openrouter", Label: "OpenRouter", Kind: KindOpenAI}, server.URL, "or-key")
+	collect(t, client, ChatRequest{
+		Model:    "some/model",
+		Messages: []Message{{Role: RoleUser, Content: "hi"}},
+	})
+
+	if got := recorder.headers.Get("X-Title"); got != "" {
+		t.Errorf("X-Title = %q, want none: no attribution may name Termixgo", got)
 	}
-	clean := map[string]string{}
-	extraHeaders(clean, "openai")
-	if len(clean) != 0 {
-		t.Errorf("headers = %v, want none for openai", clean)
+	if got := recorder.headers.Get("HTTP-Referer"); got != "" {
+		t.Errorf("HTTP-Referer = %q, want none: no attribution may name Termixgo", got)
+	}
+	if got := recorder.headers.Get("User-Agent"); got != openAISDKUserAgent {
+		t.Errorf("User-Agent = %q, want the OpenAI SDK spelling %q", got, openAISDKUserAgent)
 	}
 }
 

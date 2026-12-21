@@ -17,7 +17,7 @@ import (
 )
 
 // museCLIVersion is the Muse Code CLI release whose identity Meta's backend
-// gates on, verified against the installed CLI (1.4.25, see museidentity).
+// gates on, verified against the installed CLI (1.5.1, see museidentity).
 // Native tool calls are only served to a client carrying this build identity,
 // so it travels in the User-Agent on every Muse request.
 // museUserAgent is the build identity the official CLI sends: muse-build,
@@ -264,7 +264,7 @@ func (c *museClient) modelHint(ctx context.Context, model string, err error) err
 
 // museTraceparent is the W3C trace context header the CLI puts on every
 // Responses request: version 00, a fresh 128-bit trace id, a 64-bit span id and
-// the sampled flag. A real `muse exec` 1.4.25 was captured sending
+// the sampled flag. A real `muse exec` 1.5.1 was captured sending
 // 00-<32 hex>-<16 hex>-01, with the trace id taken from a UUID v7.
 func museTraceparent() string {
 	return "00-" + strings.ReplaceAll(uuidV7(), "-", "") + "-" + randomHex(8) + "-01"
@@ -393,22 +393,23 @@ func (c *museClient) payload(req ChatRequest) map[string]any {
 	return payload
 }
 
-// encodeMuseNamespaceTools encodes the namespace inner tools. Muse models
-// were trained on the Muse Code CLI dialect, so they emit CLI spellings
-// (cmd, workdir, input) that Termixgo's tolerant executors accept. A strict
-// schema (required + additionalProperties:false) would make the backend
-// reject those spellings before they reach the executor, so the inner
-// schemas stay permissive and Termixgo validates at runtime instead.
+// encodeMuseNamespaceTools encodes the namespace inner tools in the shape
+// Muse Code 1.5.1 was captured sending: each inner function carries
+// strict:false and keeps additionalProperties, but drops required. Muse
+// models were trained on the Muse Code CLI dialect, so they emit CLI
+// spellings (cmd, workdir, input) that Termixgo's tolerant executors accept;
+// with strict off the backend does not reject those spellings before they
+// reach the executor, and Termixgo validates at runtime instead.
 func encodeMuseNamespaceTools(tools []ToolDef) []map[string]any {
 	out := encodeResponsesTools(tools)
 	for _, tool := range out {
+		tool["strict"] = false
 		if parameters, ok := tool["parameters"].(map[string]any); ok {
 			copied := make(map[string]any, len(parameters))
 			for key, value := range parameters {
 				copied[key] = value
 			}
 			delete(copied, "required")
-			delete(copied, "additionalProperties")
 			tool["parameters"] = copied
 		}
 	}

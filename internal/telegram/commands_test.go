@@ -521,18 +521,18 @@ func TestRunPromptMirrorsProgressIntoOneCard(t *testing.T) {
 	}
 	sent := api.calls("sendMessage")
 	if len(sent) != 1 {
-		t.Fatalf("sendMessage called %d times, want one progress message", len(sent))
+		t.Fatalf("sendMessage called %d times, want one message", len(sent))
 	}
-	if sent[0]["text"] != "Working..." {
-		t.Errorf("first message = %v, want the placeholder", sent[0]["text"])
+	first, _ := sent[0]["text"].(string)
+	if strings.Contains(first, "Working...") {
+		t.Errorf("first message = %q, must not start with Working...", first)
 	}
-	edits := api.calls("editMessageText")
-	if len(edits) == 0 {
-		t.Fatalf("the progress card was never edited")
+	final := first
+	if edits := api.calls("editMessageText"); len(edits) > 0 {
+		final, _ = edits[len(edits)-1]["text"].(string)
 	}
-	last, _ := edits[len(edits)-1]["text"].(string)
-	if !strings.Contains(last, "Reading main.go\nRunning tests\n\nthe final answer") {
-		t.Errorf("final edit = %q, want both progress lines and the answer", last)
+	if !strings.Contains(final, "Reading main.go\nRunning tests\n\nthe final answer") {
+		t.Errorf("final message = %q, want both progress lines and the answer", final)
 	}
 	if !api.called("sendChatAction") {
 		t.Errorf("the typing indicator should be shown")
@@ -549,11 +549,14 @@ func TestCardRetainsMostRecentActivityAboveAnswer(t *testing.T) {
 
 	bot.runPrompt(context.Background(), 7, channel.Request{Admin: true, ChatID: "7"}, "do the thing")
 
-	edits := api.calls("editMessageText")
-	if len(edits) == 0 {
-		t.Fatalf("the card was never edited")
+	var final string
+	if edits := api.calls("editMessageText"); len(edits) > 0 {
+		final, _ = edits[len(edits)-1]["text"].(string)
+	} else if sent := api.calls("sendMessage"); len(sent) > 0 {
+		final, _ = sent[0]["text"].(string)
+	} else {
+		t.Fatalf("no card message was sent")
 	}
-	final, _ := edits[len(edits)-1]["text"].(string)
 	if want := "... (25 earlier lines omitted)\nstep 25\nstep 26\nstep 27\nstep 28\nstep 29\n\ndone"; !strings.Contains(final, want) {
 		t.Errorf("final card = %q, want %q", final, want)
 	}
@@ -576,21 +579,51 @@ func TestLongAnswerGoesOnTheCardAndAsFollowUps(t *testing.T) {
 
 	bot.runPrompt(context.Background(), 7, channel.Request{Admin: true, ChatID: "7"}, "do it")
 
-	edits := api.calls("editMessageText")
-	if len(edits) == 0 {
-		t.Fatalf("the card was never edited")
+	sent := api.calls("sendMessage")
+	if len(sent) < 2 {
+		t.Fatalf("the answer tail should arrive as follow-up messages, got %d sendMessage call(s)", len(sent))
 	}
-	card, _ := edits[len(edits)-1]["text"].(string)
+	card, _ := sent[0]["text"].(string)
+	if edits := api.calls("editMessageText"); len(edits) > 0 {
+		card, _ = edits[len(edits)-1]["text"].(string)
+	}
 	if len(card) > telegramChunkLimit {
 		t.Errorf("the card is %d bytes, over the chunk limit", len(card))
 	}
 	if !strings.Contains(card, "step one") {
 		t.Errorf("the first card must retain the activity:\n%s", card)
 	}
+}
+
+func TestReplySplitsLongMessageWithoutTruncation(t *testing.T) {
+	var builder strings.Builder
+	for i := 0; i < 300; i++ {
+		fmt.Fprintf(&builder, "row %03d: payload line that fills multiple telegram messages\n", i)
+	}
+	full := strings.TrimRight(builder.String(), "\n")
+	if len(full) <= messageLimit {
+		t.Fatalf("fixture must exceed Telegram messageLimit (%d), got %d", messageLimit, len(full))
+	}
+	bot, api := pairedBot(t, &scriptedAgent{})
+	bot.reply(context.Background(), 7, full)
+
 	sent := api.calls("sendMessage")
-	// One message is the "Working..." card; the rest are the answer's tail.
 	if len(sent) < 2 {
-		t.Fatalf("the answer tail should arrive as follow-up messages, got %d sendMessage call(s)", len(sent))
+		t.Fatalf("expected long reply to split into multiple messages, got %d", len(sent))
+	}
+	parts := make([]string, 0, len(sent))
+	for i, msg := range sent {
+		text, _ := msg["text"].(string)
+		if strings.Contains(text, "[truncated]") {
+			t.Errorf("chunk %d was truncated: %q", i, text)
+		}
+		if len(text) > telegramChunkLimit {
+			t.Errorf("chunk %d len=%d exceeds %d", i, len(text), telegramChunkLimit)
+		}
+		parts = append(parts, text)
+	}
+	if joined := strings.Join(parts, "\n"); joined != full {
+		t.Errorf("reassembled reply does not match original (got %d bytes, want %d bytes)", len(joined), len(full))
 	}
 }
 
@@ -600,13 +633,16 @@ func TestRunPromptSaysSoWhenThereIsNoOutput(t *testing.T) {
 
 	bot.runPrompt(context.Background(), 7, channel.Request{Admin: true, ChatID: "7"}, "say nothing")
 
-	edits := api.calls("editMessageText")
-	if len(edits) == 0 {
-		t.Fatalf("no edit was made")
+	var final string
+	if edits := api.calls("editMessageText"); len(edits) > 0 {
+		final, _ = edits[len(edits)-1]["text"].(string)
+	} else if sent := api.calls("sendMessage"); len(sent) > 0 {
+		final, _ = sent[len(sent)-1]["text"].(string)
+	} else {
+		t.Fatalf("no message was sent")
 	}
-	final, _ := edits[len(edits)-1]["text"].(string)
 	if !strings.Contains(final, "(no output)") {
-		t.Errorf("final edit = %v, want the placeholder", edits[len(edits)-1]["text"])
+		t.Errorf("final message = %q, want the placeholder", final)
 	}
 }
 
@@ -616,13 +652,16 @@ func TestRunPromptReportsAFailedTurn(t *testing.T) {
 
 	bot.runPrompt(context.Background(), 7, channel.Request{Admin: true, ChatID: "7"}, "hello")
 
-	edits := api.calls("editMessageText")
-	if len(edits) == 0 {
-		t.Fatalf("no edit was made")
+	var final string
+	if edits := api.calls("editMessageText"); len(edits) > 0 {
+		final, _ = edits[len(edits)-1]["text"].(string)
+	} else if sent := api.calls("sendMessage"); len(sent) > 0 {
+		final, _ = sent[len(sent)-1]["text"].(string)
+	} else {
+		t.Fatalf("no message was sent")
 	}
-	final, _ := edits[len(edits)-1]["text"].(string)
 	if !strings.Contains(final, "Run failed") {
-		t.Errorf("final edit = %q, want the failure prefix", final)
+		t.Errorf("final message = %q, want the failure prefix", final)
 	}
 }
 
@@ -771,10 +810,16 @@ func TestRunPromptDeletesStatusCardOnSilent(t *testing.T) {
 
 	bot.runPrompt(context.Background(), 7, channel.Request{Admin: true, ChatID: "7"}, "do silent work")
 
-	if !api.called("deleteMessage") {
-		t.Errorf("deleteMessage should have been called for silent response")
+	sent := api.calls("sendMessage")
+	if len(sent) > 0 && !api.called("deleteMessage") {
+		t.Errorf("deleteMessage should have been called when a progress card was sent before [SILENT]")
 	}
-	// Verify no markdown or text answer was posted to chat
+	for _, msg := range sent {
+		text, _ := msg["text"].(string)
+		if strings.Contains(text, "Working...") || strings.Contains(text, "[SILENT]") {
+			t.Errorf("unexpected message text for silent response: %q", text)
+		}
+	}
 	for _, edit := range api.calls("editMessageText") {
 		text, _ := edit["text"].(string)
 		if strings.Contains(text, "[SILENT]") {

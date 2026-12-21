@@ -353,6 +353,10 @@ type RunSpec struct {
 	Files       []string
 	AutoApprove bool
 	JSON        bool
+	// ToolsAllow and ToolsDeny narrow the registry for this run only, the
+	// way Claude Code's --allowedTools/--disallowedTools do.
+	ToolsAllow []string
+	ToolsDeny  []string
 }
 
 // RunSpecWithContext runs one prompt with its attachments, in plain text or as
@@ -365,9 +369,9 @@ func RunSpecWithContext(ctx context.Context, application *app.App, spec RunSpec,
 		return err
 	}
 	if spec.JSON {
-		return runOnceJSON(ctx, application, prompt, images, out, spec.AutoApprove)
+		return runOnceJSONWithTools(ctx, application, prompt, images, out, spec.AutoApprove, spec.ToolsAllow, spec.ToolsDeny)
 	}
-	return runOnceWithOptions(ctx, application, prompt, images, out, spec.AutoApprove)
+	return runOnceWithTools(ctx, application, prompt, images, out, spec.AutoApprove, spec.ToolsAllow, spec.ToolsDeny)
 }
 
 // prepareRunPrompt resolves the attached files against the workspace.
@@ -415,6 +419,11 @@ func RunOnceJSON(ctx context.Context, application *app.App, prompt string, out i
 }
 
 func runOnceJSON(ctx context.Context, application *app.App, prompt string, images []provider.Image, out io.Writer, autoApprove bool) error {
+	return runOnceJSONWithTools(ctx, application, prompt, images, out, autoApprove, nil, nil)
+}
+
+// runOnceJSONWithTools is runOnceJSON narrowed to the named tools.
+func runOnceJSONWithTools(ctx context.Context, application *app.App, prompt string, images []provider.Image, out io.Writer, autoApprove bool, allow, deny []string) error {
 	application.SetInteractor(&plainInteractor{in: os.Stdin, out: out, autoApprove: autoApprove})
 	enc := json.NewEncoder(out)
 	var failure error
@@ -453,7 +462,7 @@ func runOnceJSON(ctx context.Context, application *app.App, prompt string, image
 		}
 	}()
 
-	err := application.RunTurnWithImages(ctx, ExpandMentions(application.Workspace(), prompt), images)
+	err := application.RunTurnWithTools(ctx, ExpandMentions(application.Workspace(), prompt), images, allow, deny)
 	close(stop)
 	<-done
 
@@ -503,10 +512,16 @@ func toJSONEvent(event agent.Event) *JSONEvent {
 }
 
 func runOnceWithOptions(ctx context.Context, application *app.App, prompt string, images []provider.Image, out io.Writer, autoApprove bool) error {
+	return runOnceWithTools(ctx, application, prompt, images, out, autoApprove, nil, nil)
+}
+
+// runOnceWithTools is runOnceWithOptions narrowed to the named tools. Empty
+// lists keep the full registry, so every existing caller behaves as before.
+func runOnceWithTools(ctx context.Context, application *app.App, prompt string, images []provider.Image, out io.Writer, autoApprove bool, allow, deny []string) error {
 	printer := newPlainPrinter(out, isTerminalWriter(out))
 	application.SetInteractor(&plainInteractor{in: os.Stdin, out: out, autoApprove: autoApprove})
 	stop := drainEvents(application, printer)
-	err := application.RunTurnWithImages(ctx, ExpandMentions(application.Workspace(), prompt), images)
+	err := application.RunTurnWithTools(ctx, ExpandMentions(application.Workspace(), prompt), images, allow, deny)
 	// Stopping first waits for the printer, so the answer is fully written and
 	// the recorded failure is safe to read.
 	stop()

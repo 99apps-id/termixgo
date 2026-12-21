@@ -2167,6 +2167,9 @@ func (b *Bot) reply(ctx context.Context, chatID int64, text string) {
 	// through the answer redaction, so every line crosses the installed
 	// redactor (the app's RedactForChannel, which knows the secret store).
 	text = b.redact(text)
+	if text == "" {
+		return
+	}
 	sendCtx := ctx
 	if sendCtx == nil || sendCtx.Err() != nil {
 		var cancel context.CancelFunc
@@ -2177,9 +2180,45 @@ func (b *Bot) reply(ctx context.Context, chatID int64, text string) {
 		sendCtx, cancel = context.WithTimeout(base, 15*time.Second)
 		defer cancel()
 	}
-	if _, err := b.client.SendMessage(sendCtx, chatID, text, nil); err != nil {
-		b.logf("send failed: %v", err)
+	for len(text) > 0 {
+		part, rest := nextPlainChunk(text, telegramChunkLimit)
+		text = rest
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		if _, err := b.client.SendMessage(sendCtx, chatID, part, nil); err != nil {
+			b.logf("send failed (chunk of %d bytes dropped): %v", len(part), err)
+		}
 	}
+}
+
+// nextPlainChunk splits plain text into a part under limit bytes on a rune
+// boundary, preferring a newline in the second half of the window so lines
+// stay intact and nothing is truncated or dropped.
+func nextPlainChunk(text string, limit int) (string, string) {
+	if limit <= 0 || len(text) <= limit {
+		return text, ""
+	}
+	cut := limit
+	for cut > 0 && cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	if index := strings.LastIndexByte(text[:cut], '\n'); index > 0 && index > cut/2 {
+		cut = index
+	}
+	if cut <= 0 {
+		_, width := utf8.DecodeRuneInString(text)
+		if width <= 0 {
+			width = 1
+		}
+		return text[:width], text[width:]
+	}
+	part := text[:cut]
+	rest := text[cut:]
+	if strings.HasPrefix(rest, "\n") {
+		rest = rest[1:]
+	}
+	return part, rest
 }
 
 // SendTo posts one message to one chat, chunked to the account's limit. It is
@@ -2190,7 +2229,7 @@ func (b *Bot) reply(ctx context.Context, chatID int64, text string) {
 // an unterminated <pre>.
 func (b *Bot) SendTo(ctx context.Context, chatID int64, text string) error {
 	limit := b.Policy().EffectiveTextChunkLimit()
-	if limit <= 0 {
+	if limit <= 0 || limit > telegramChunkLimit {
 		limit = telegramChunkLimit
 	}
 	// A scheduled delivery bypasses the answer path, so it crosses the same

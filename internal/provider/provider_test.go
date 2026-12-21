@@ -117,12 +117,12 @@ func TestPlanProvidersHaveTheirOwnHost(t *testing.T) {
 // asked for, so a catalogue edit cannot quietly drop one.
 func TestQwenTokenPlanListsThePlannedModels(t *testing.T) {
 	want := []string{
-		"qwen3.8-max", "qwen3.8-27b", "qwen3.7-max",
-		"qwen3.8-flash", "qwen3.6-flash",
+		"qwen3.8-max", "qwen3.8-27b",
+		"qwen3.8-flash",
 		"deepseek-v4.1-flash",
 		"deepseek-v4-pro-0813", "deepseek-v4-pro",
 		"deepseek-v4-flash-0731",
-		"glm-5.3", "glm-5.2",
+		"glm-5.3",
 	}
 	models := ModelsFor("qwen-token-plan")
 	have := make(map[string]bool, len(models))
@@ -139,7 +139,7 @@ func TestQwenTokenPlanListsThePlannedModels(t *testing.T) {
 // TestStepFunPlanListsThePlannedModels pins the StepFun plan catalogue, so an
 // edit cannot quietly drop the newest generation the operator asked for.
 func TestStepFunPlanListsThePlannedModels(t *testing.T) {
-	want := []string{"step-3.7-flash", "step-3.5-flash", "step-5-preview"}
+	want := []string{"step-3.7-flash", "step-5-preview"}
 	models := ModelsFor("stepfun-plan")
 	have := make(map[string]bool, len(models))
 	for _, model := range models {

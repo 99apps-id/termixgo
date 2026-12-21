@@ -16,12 +16,13 @@ import (
 // TestClaudeFingerprintMatchesTheClient pins the build fingerprint to values
 // the real client produced, captured on a local endpoint: Claude Code 2.1.325
 // sent cc_version=2.1.325.382 for the prompt "say hi", and for "say ok" it sent
-// 2.1.325.f16 while the latest release 2.1.336 sent 2.1.336.bc3.
+// 2.1.325.f16 while the latest release 2.1.352 sent 2.1.352.b21.
 func TestClaudeFingerprintMatchesTheClient(t *testing.T) {
 	for _, capture := range []struct{ prompt, version, want string }{
 		{"say hi", "2.1.325", "382"},
 		{"say ok", "2.1.325", "f16"},
 		{"say ok", "2.1.336", "bc3"},
+		{"say ok", "2.1.352", "b21"},
 	} {
 		if got := claudeFingerprint(capture.prompt, capture.version); got != capture.want {
 			t.Fatalf("claudeFingerprint(%q, %s) = %q, want %s", capture.prompt, capture.version, got, capture.want)
@@ -54,10 +55,10 @@ func TestClaudeBillingHeaderLeadsTheSystemBlocks(t *testing.T) {
 	}
 	// The pair the latest client sent for "say ok", so the default version and
 	// its fingerprint move together.
-	if resolveClaudeCLIVersion() != "2.1.336" {
-		t.Fatalf("default Claude CLI version = %q, want the captured 2.1.336", resolveClaudeCLIVersion())
+	if resolveClaudeCLIVersion() != "2.1.352" {
+		t.Fatalf("default Claude CLI version = %q, want the captured 2.1.352", resolveClaudeCLIVersion())
 	}
-	want := "x-anthropic-billing-header: cc_version=2.1.336.bc3; cc_entrypoint=cli;"
+	want := "x-anthropic-billing-header: cc_version=2.1.352.b21; cc_entrypoint=cli;"
 	if blocks[0]["text"] != want {
 		t.Errorf("billing block = %q, want %q", blocks[0]["text"], want)
 	}

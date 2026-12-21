@@ -10,12 +10,11 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/99apps-id/termixgo/internal/version"
 )
 
 // Retry policy. A transient failure should cost a pause, not the whole turn:
@@ -45,6 +44,39 @@ type retryError struct {
 
 func (e *retryError) Error() string { return e.err.Error() }
 func (e *retryError) Unwrap() error { return e.err }
+
+// openAISDKUserAgent is the User-Agent spelling of OpenAI's Go SDK:
+// "OpenAI/Go <version>", verified against openai-go v1.12.0
+// (internal/requestconfig sets it from internal.PackageVersion, pinned by
+// that release's own TestUserAgentHeader). Every OpenAI-compatible
+// endpoint (OpenAI itself and the BYOK vendors speaking its dialect) is
+// presented with it.
+const openAISDKUserAgent = "OpenAI/Go 1.12.0"
+
+// providerUserAgent is the identity a provider request carries when the
+// provider's own client did not set one. No request ever leaves as
+// Termixgo: each vendor is presented with its own client's spelling, the
+// same rule the captured CLI identities follow. The Anthropic spelling is
+// the sdk-cli identity a real Claude Code API-key request was captured
+// sending; the Google one mirrors the GenAI SDK's name.
+func providerUserAgent(info Provider) string {
+	switch info.Kind {
+	case KindAnthropic:
+		return "claude-cli/" + resolveClaudeCLIVersion() + " (external, sdk-cli)"
+	case KindGoogle:
+		// The GenAI Go SDK sends "google-genai-sdk/<sdk> gl-go/<go>",
+		// verified against google.golang.org/genai v1.25.0 api_client.go.
+		return "google-genai-sdk/1.25.0 " + "gl-go/" + runtime.Version()[2:]
+	case KindCopilot:
+		return "GitHubCopilotChat/0.79.0"
+	case KindMuse:
+		return museUserAgent
+	case KindAntigravity:
+		return agUserAgent()
+	default:
+		return openAISDKUserAgent
+	}
+}
 
 // post sends a JSON body and returns the response, retrying transient
 // failures before giving up.
@@ -80,7 +112,7 @@ func (c *httpClient) postWithStall(ctx context.Context, url string, headers map[
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "text/event-stream")
-		request.Header.Set("User-Agent", version.UserAgent)
+		request.Header.Set("User-Agent", providerUserAgent(c.info))
 		for key, value := range headers {
 			// An empty value removes a default header: a client that must match
 			// another tool byte for byte cannot send the Accept it never sets.

@@ -196,8 +196,8 @@ func TestStreamDeletesSilentCard(t *testing.T) {
 	bot.client = api.client()
 	bot.handleMessage(context.Background(), message("quietly"))
 
-	if !api.called("deleteMessage") {
-		t.Errorf("expected silent response to delete progress card")
+	if api.called("sendMessage") {
+		t.Errorf("expected silent response without progress to send no message, got %v", api.calls("sendMessage"))
 	}
 }
 

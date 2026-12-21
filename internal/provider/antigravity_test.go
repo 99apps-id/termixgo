@@ -97,13 +97,14 @@ func TestAntigravityStreamOnboardsAndDecodes(t *testing.T) {
 // thinking tier, and a mismatch is a 404 "check the model id and base URL".
 func TestAntigravityModelsUseUpstreamIDs(t *testing.T) {
 	cases := map[string]string{
-		"antigravity-gemini-4-hydrogen":     "gemini-4-hydrogen-high",
-		"antigravity-gemini-4-argon":        "gemini-4-argon-medium",
-		"antigravity-gemini-4-carbon":       "gemini-4-carbon-medium",
-		"antigravity-gemini-3.8-flash":      "gemini-3.8-flash-medium",
-		"antigravity-gemini-3.8-flash-high": "gemini-3.8-flash-high",
-		"antigravity-claude-opus-5-5":       "claude-opus-5-5-medium",
-		"antigravity-claude-sonnet-5-5":     "claude-sonnet-5-5-medium",
+		"antigravity-gemini-4-hydrogen":        "gemini-4-hydrogen-high",
+		"antigravity-gemini-4-argon":           "gemini-4-argon-medium",
+		"antigravity-gemini-4-carbon":          "gemini-4-carbon-medium",
+		"antigravity-gemini-helium":            "gemini-helium-high",
+		"antigravity-gemini-orchestrator-neon": "gemini-pro-orchestrator-neon",
+		"antigravity-gemini-orchestrator":      "gemini-pro-orchestrator",
+		"antigravity-claude-opus-5-5":          "claude-opus-5-5-medium",
+		"antigravity-claude-sonnet-5-5":        "claude-sonnet-5-5-medium",
 	}
 	for id, want := range cases {
 		model, ok := ModelByID(id)
@@ -648,9 +649,9 @@ func TestAntigravityUserAgentUsesCLIVersion(t *testing.T) {
 	t.Setenv("ODON_ANTIGRAVITY_CLI_VERSION", "")
 	t.Setenv("TERMIXGO_ANTIGRAVITY_CLI_CL", "")
 	t.Setenv("TERMIXGO_ANTIGRAVITY_AUTH_METHOD", "")
-	// The shape is the one agy 1.5.15 sent when its request was captured on a
+	// The shape is the one agy 1.6.1 sent when its request was captured on a
 	// local endpoint; only the OS and architecture vary with the host.
-	want := "antigravity/cli/1.5.15 (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + "; cl=1027820220; auth_method=consumer)"
+	want := "antigravity/cli/1.6.1 (aidev_client; os_type=" + runtime.GOOS + "; arch=" + runtime.GOARCH + "; cl=1048171266; auth_method=consumer)"
 	if ua := agUserAgent(); ua != want {
 		t.Errorf("agUserAgent() = %q, want %q", ua, want)
 	}
@@ -690,6 +691,11 @@ func TestAntigravityGemini4WireModels(t *testing.T) {
 		{"gemini-3.8-flash-medium", EffortHigh, "gemini-3.8-flash-high"},
 		{"gemini-3.8-flash-high", EffortLow, "gemini-3.8-flash-low"},
 		{"gemini-3.8-flash-medium", EffortUltra, "gemini-3.8-flash-high"},
+		{"gemini-helium-high", "", "gemini-helium-high"},
+		{"antigravity-gemini-helium", "", "gemini-helium-high"},
+		{"antigravity-gemini-helium", EffortLow, "gemini-helium-low"},
+		{"antigravity-gemini-helium", EffortMax, "gemini-helium-xhigh"},
+		{"antigravity-gemini-helium", EffortUltra, "gemini-helium-xhigh"},
 		{"claude-opus-5-5-medium", EffortHigh, "claude-opus-5-5-high"},
 		{"claude-sonnet-5-5-medium", EffortXHigh, "claude-sonnet-5-5-high"},
 	}

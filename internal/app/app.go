@@ -1026,9 +1026,9 @@ func (a *App) resolveModelAlias(query string) string {
 		return "step-3.7-flash"
 	case "muse", "spark", "musespark", "muse-spark", "muse-spart-1.3", "muse-spart":
 		return "muse-spark-1.3"
-	case "antigravity", "ag", "gemini-antigravity", "gemini-3.8-flash", "gemini-3.8":
+	case "antigravity", "ag", "gemini-antigravity", "gemini-3.8-flash", "gemini-3.8", "gemini-helium", "helium":
 		if a.store != nil && (provider.HasKey(a.store, "antigravity") || a.store.Has("oauth:antigravity")) {
-			return "antigravity-gemini-3.8-flash"
+			return "antigravity-gemini-helium"
 		}
 		return "gemini-3.8-flash"
 	case "gemini":
@@ -2524,6 +2524,13 @@ func (a *App) RunTurnWithImages(ctx context.Context, input string, images []prov
 	return a.runTurnWithImages(ctx, input, images)
 }
 
+// RunTurnWithTools runs one turn narrowed to the named tools, for
+// `termixgo run --allow-tools/--deny-tools`. The lists apply to this turn
+// only and are never saved.
+func (a *App) RunTurnWithTools(ctx context.Context, input string, images []provider.Image, allow, deny []string) error {
+	return a.runWithOptions(ctx, input, runOptions{images: images, toolsAllow: allow, toolsDeny: deny})
+}
+
 // runTurn is the single path a turn takes, whether it was typed in the TUI,
 // sent over Telegram or passed to `termixgo run`. Sharing it keeps the model,
 // budget, approval policy and tool wiring identical everywhere.
@@ -2572,6 +2579,11 @@ type runOptions struct {
 	// run, which is how one guest chat is bounded.
 	maxSteps      int
 	costBudgetUSD float64
+	// toolsAllow and toolsDeny narrow the registry for one run, the way
+	// Claude Code's --allowedTools does. They are never persisted: the next
+	// turn offers the full set again.
+	toolsAllow []string
+	toolsDeny  []string
 	// isolated marks a throwaway session: the turn runs, its answer returns,
 	// and no session file is written.
 	isolated bool
@@ -2799,6 +2811,20 @@ func (a *App) runWithOptions(ctx context.Context, input string, opts runOptions)
 
 	cfg := a.Config()
 	runTools := a.toolsFor(agentName, opts.guest)
+	// A one-shot run may narrow the registry to the tools the operator
+	// named: the allow list wins first, then the deny list removes from
+	// what is left. An allow list that matches nothing is refused rather
+	// than sending a turn the model cannot act on.
+	if len(opts.toolsAllow) > 0 {
+		narrowed := runTools.Only(opts.toolsAllow...)
+		if len(narrowed.Tools()) == 0 {
+			return fmt.Errorf("none of --allow-tools matches a tool: %s", strings.Join(opts.toolsAllow, ", "))
+		}
+		runTools = narrowed
+	}
+	if len(opts.toolsDeny) > 0 {
+		runTools = runTools.Without(opts.toolsDeny...)
+	}
 	runner := &agent.Runner{
 		Client: client,
 		Model:  model,

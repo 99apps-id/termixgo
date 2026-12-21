@@ -85,6 +85,81 @@ func SearchSessions(query string) ([]SessionSummary, error) {
 	return SearchSessionsIn("", query)
 }
 
+// CleanSessions deletes saved sessions last updated before the cutoff and
+// reports how many went. A live turn saves every step, so a session younger
+// than the cutoff is never touched even when serve is running. The usage
+// ledger goes with each session, the same way DeleteSession handles it.
+func CleanSessions(olderThan time.Duration) (int, error) {
+	return CleanSessionsIn("", olderThan)
+}
+
+// CleanSessionsIn deletes old sessions from one sessions directory.
+func CleanSessionsIn(dir string, olderThan time.Duration) (int, error) {
+	if olderThan <= 0 {
+		return 0, fmt.Errorf("a positive age is required, for example 30d")
+	}
+	cutoff := time.Now().Add(-olderThan)
+	summaries, err := ListSessionsIn(dir)
+	if err != nil {
+		return 0, err
+	}
+	deleted := 0
+	for _, summary := range summaries {
+		if !summary.UpdatedAt.Before(cutoff) {
+			continue
+		}
+		if err := DeleteSessionIn(dir, summary.ID); err != nil {
+			return deleted, err
+		}
+		deleted++
+	}
+	return deleted, nil
+}
+
+// CleanSessionsInDryRun counts the sessions CleanSessionsIn would delete,
+// so the operator sees the blast radius before anything is removed.
+func CleanSessionsInDryRun(olderThan time.Duration) (int, error) {
+	if olderThan <= 0 {
+		return 0, fmt.Errorf("a positive age is required, for example 30d")
+	}
+	cutoff := time.Now().Add(-olderThan)
+	summaries, err := ListSessionsIn("")
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, summary := range summaries {
+		if summary.UpdatedAt.Before(cutoff) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// ForkSession copies one saved session under a new id and returns the copy.
+// The original is never modified, so an operator can branch off a checkpoint
+// and keep exploring from there. Usage accounting starts fresh on the fork:
+// the ledger belongs to the original conversation.
+func ForkSession(id, title string) (SessionSummary, error) {
+	return ForkSessionIn("", id, title)
+}
+
+// ForkSessionIn copies one session in one sessions directory.
+func ForkSessionIn(dir, id, title string) (SessionSummary, error) {
+	session, err := LoadSessionIn(dir, id)
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	session.adoptID(newID())
+	if strings.TrimSpace(title) != "" {
+		session.SetTitle(title)
+	}
+	if err := session.Save(); err != nil {
+		return SessionSummary{}, err
+	}
+	return SessionSummary{ID: session.ID(), Title: session.Title(), Agent: session.Agent(), Model: session.Model(), UpdatedAt: session.UpdatedAt(), Turns: session.Turns()}, nil
+}
+
 // SearchSessionsIn filters one sessions directory by title or id, newest first.
 func SearchSessionsIn(dir, query string) ([]SessionSummary, error) {
 	summaries, err := ListSessionsIn(dir)

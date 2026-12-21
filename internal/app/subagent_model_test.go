@@ -9,8 +9,8 @@ import (
 )
 
 func TestSubagentChainOrdersPrimaryThenFallbacks(t *testing.T) {
-	got := subagentChain("antigravity-gemini-3.8-flash", []string{"deepseek-v4-pro", "  ", "qwen-token-plan/qwen3.8-flash"})
-	want := []string{"antigravity-gemini-3.8-flash", "deepseek-v4-pro", "qwen-token-plan/qwen3.8-flash"}
+	got := subagentChain("antigravity-gemini-helium", []string{"deepseek-v4-pro", "  ", "qwen-token-plan/qwen3.8-flash"})
+	want := []string{"antigravity-gemini-helium", "deepseek-v4-pro", "qwen-token-plan/qwen3.8-flash"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("subagentChain = %v, want %v", got, want)
 	}
@@ -27,7 +27,7 @@ func TestResolveSubagentModelForms(t *testing.T) {
 		wantWire     string
 	}{
 		// A catalogue id.
-		{"antigravity-gemini-3.8-flash", "antigravity", "gemini-3.8-flash-medium"},
+		{"antigravity-gemini-helium", "antigravity", "gemini-helium-high"},
 		// provider:model, the form ModelFromQuery understands.
 		{"github-copilot:claude-sonnet-5.5", "github-copilot", "claude-sonnet-5.5"},
 		// provider/model, convenient for a vendor wire id.

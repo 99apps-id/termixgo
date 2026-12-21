@@ -26,6 +26,11 @@ import (
 // apiBase is the Telegram Bot API root.
 const apiBase = "https://api.telegram.org"
 
+// userAgent is what every Bot API request presents: a generic Telegram bot
+// client, never the Termixgo name, the same disguise rule the LLM providers
+// follow with their own clients.
+const userAgent = "TelegramBot/1.0 (+https://core.telegram.org/bots/api)"
+
 // messageLimit is Telegram's hard cap on a message body.
 const messageLimit = 4096
 
@@ -260,6 +265,7 @@ func (c *Client) call(ctx context.Context, method string, payload any, result an
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", userAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return c.scrub(err)
@@ -428,6 +434,7 @@ func (c *Client) sendMultipartFile(ctx context.Context, method, fieldName string
 		return Message{}, err
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("User-Agent", userAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return Message{}, c.scrub(err)
@@ -594,6 +601,7 @@ func (c *Client) DownloadFile(ctx context.Context, filePath string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
+	request.Header.Set("User-Agent", userAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, c.scrub(err)

@@ -6,6 +6,42 @@ All notable changes to Termixgo are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- **Client identities follow the installed CLIs (21 December 2026).** Muse
+  Code moves to 1.5.1 (build `68cc97be...`, captured from `muse exec` against
+  a local endpoint; a stale build identity is what Meta answers with silence
+  or `client_attestation_denied` on native tool calls), Claude Code to
+  2.1.352 (fingerprint `b21` for "say ok" under the unchanged salt), the
+  Antigravity fallback pair to agy 1.6.1 / changelist 1048171266, Codex to
+  0.179.0 (the latest `@openai/codex`, 17 December 2026, captured from the
+  installed CLI), and Copilot to VS Code 1.151.1 with Copilot Chat 0.79.0.
+  Muse namespace inner tools now match the 1.5.1 capture: `strict: false`,
+  `additionalProperties` kept, `required` dropped.
+- **Retired BYOK generations leave the catalogue.** Step 3.5 Flash (StepFun
+  and StepFun Plan), GLM 4.7 (Zhipu), Qwen3.7 Max and Qwen3.6 Flash and
+  GLM 5.2 (Qwen and the Qwen token plan) are no longer offered; the current
+  generations (Step 3.7, GLM 5.3, Qwen3.8) remain. Removed ids stay usable
+  by typing them, as with any unlisted model.
+- **WhatsApp and Telegram present turns like the terminal.** A WhatsApp
+  operator chat now carries one progress message edited in place with the
+  turn's tool lines (guests still see only typing and the final answer).
+- **No request identifies as Termixgo to a provider.** The shared post
+  layer's default User-Agent is now per provider (OpenAI Go SDK spelling
+  for OpenAI-compatible vendors, the captured sdk-cli identity for
+  Anthropic API keys, the GenAI SDK name for Google), OpenRouter's
+  Termixgo attribution headers are gone, and Telegram Bot API requests
+  present a generic Telegram bot client instead of the program name.
+- **Antigravity follows `agy models`.** The retired 3.8 Flash entries leave
+  the catalogue (still usable by id), Helium arrives as the new default
+  family, and the two Orchestrator models are offered for routing and
+  planning runs. The encoder maps the bare `gemini-helium-*` wire shape.
+- **Run controls borrowed from Claude Code and agy.** `termixgo run`
+  takes `--allow-tools`/`--deny-tools` for one turn only,
+  `termixgo sessions` gains `fork` (branch a saved session under a new id)
+  and `clean --older-than` (with `--dry-run`), and `termixgo changelog`
+  prints the shipped release notes.
+
 ## 0.2.15 - 2026-12-04
 
 ### Added

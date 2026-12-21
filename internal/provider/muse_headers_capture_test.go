@@ -76,8 +76,8 @@ func TestMuseCapturesMuseCLIHeaders(t *testing.T) {
 	if ua != wantUA {
 		t.Errorf("User-Agent = %q, want %q", ua, wantUA)
 	}
-	if !strings.HasPrefix(ua, "muse-build/1.4.25 ") || !strings.HasSuffix(ua, "; build 277a7fe7b7a0138f86e86ee242b96cdde25dfe2b)") {
-		t.Errorf("User-Agent %q is not the muse-build 1.4.25 identity with its build id", ua)
+	if !strings.HasPrefix(ua, "muse-build/1.5.1 ") || !strings.HasSuffix(ua, "; build 68cc97be4d989546b472826b5a759532043a0d9f)") {
+		t.Errorf("User-Agent %q is not the muse-build 1.5.1 identity with its build id", ua)
 	}
 	// The real CLI sends a W3C trace context on every Responses request.
 	if !regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-01$`).MatchString(traceparent) {

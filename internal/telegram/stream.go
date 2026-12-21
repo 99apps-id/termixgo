@@ -80,10 +80,6 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 	}
 	defer b.endRunChat(chatID)
 
-	statusMessage, err := b.client.SendMessage(ctx, chatID, "Working...", nil)
-	if err != nil {
-		b.logf("could not send the progress message: %v", err)
-	}
 	_ = b.client.SendChatAction(ctx, chatID, "typing")
 	typingDone := make(chan struct{})
 	go b.keepTyping(ctx, chatID, typingDone)
@@ -91,7 +87,7 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 
 	var (
 		mu              sync.Mutex
-		activeMsgID     = statusMessage.MessageID
+		activeMsgID     int64
 		activity        activityCard
 		thinkingActive  bool
 		rawSegment      strings.Builder
@@ -125,10 +121,6 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 	flushStep := func() {
 		mu.Lock()
 		msgID := activeMsgID
-		if msgID == 0 {
-			mu.Unlock()
-			return
-		}
 		now := time.Now()
 		if now.Before(retryUntil) {
 			mu.Unlock()
@@ -154,10 +146,16 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 				if rest != "" {
 					mu.Unlock()
 					editCtx, cancel := editCtxFor()
-					editErr := b.editActivity(editCtx, chatID, msgID, status, part)
+					var firstMsg Message
+					var editErr error
+					if msgID == 0 {
+						firstMsg, editErr = b.sendActivity(editCtx, chatID, status, part)
+					} else {
+						editErr = b.editActivity(editCtx, chatID, msgID, status, part)
+					}
 					var nextMsg Message
 					var sendErr error
-					nextDraft := "Working..."
+					nextDraft := streamCursor
 					if !needsStreamSplit(rest, telegramChunkLimit) {
 						nextDraft = formatStreamDraft(rest)
 					}
@@ -174,6 +172,9 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 						b.logf("could not finalize stream chunk: %v", editErr)
 						mu.Unlock()
 						return
+					}
+					if msgID == 0 && firstMsg.MessageID != 0 {
+						msgID = firstMsg.MessageID
 					}
 					lastEdit = time.Now()
 					committedChunks++
@@ -211,7 +212,13 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 			mu.Unlock()
 
 			editCtx, cancel := editCtxFor()
-			editErr := b.editActivity(editCtx, chatID, msgID, status, draft)
+			var sentMsg Message
+			var editErr error
+			if msgID == 0 {
+				sentMsg, editErr = b.sendActivity(editCtx, chatID, status, draft)
+			} else {
+				editErr = b.editActivity(editCtx, chatID, msgID, status, draft)
+			}
 			cancel()
 
 			mu.Lock()
@@ -221,6 +228,9 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 				}
 				b.logf("could not edit stream message: %v", editErr)
 			} else {
+				if msgID == 0 && sentMsg.MessageID != 0 {
+					activeMsgID = sentMsg.MessageID
+				}
 				lastEdit = time.Now()
 				lastRendered = rendered
 			}
@@ -237,7 +247,13 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 		mu.Unlock()
 
 		editCtx, cancel := editCtxFor()
-		editErr := b.editActivity(editCtx, chatID, msgID, status, "")
+		var sentMsg Message
+		var editErr error
+		if msgID == 0 {
+			sentMsg, editErr = b.sendActivity(editCtx, chatID, status, "")
+		} else {
+			editErr = b.editActivity(editCtx, chatID, msgID, status, "")
+		}
 		cancel()
 
 		mu.Lock()
@@ -247,6 +263,9 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 			}
 			b.logf("could not edit status message: %v", editErr)
 		} else {
+			if msgID == 0 && sentMsg.MessageID != 0 {
+				activeMsgID = sentMsg.MessageID
+			}
 			lastEdit = time.Now()
 			lastRendered = rendered
 		}

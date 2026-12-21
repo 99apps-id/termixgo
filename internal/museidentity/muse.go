@@ -7,16 +7,16 @@ import (
 
 // CLIVersion and BuildHash are the Muse Code release the identity presents.
 // They come from the installed CLI, never from memory: `muse --version` prints
-// "Muse Code 1.4.25 (1.4.25-R9361.1)", and the 40-hex build id sits in the
+// "Muse Code 1.5.1 (1.5.1-R11278.1)", and the 40-hex build id sits in the
 // binary as "-V<build>public<version>". A `muse exec` request captured on a
 // local endpoint carried both in its User-Agent:
 //
-//	muse-build/1.4.25 (non-interactive; windows-x86_64; build 277a7fe7...)
+//	muse-build/1.5.1 (non-interactive; windows-x86_64; build 68cc97be...)
 //
 // The two are one pair: change them together when the CLI updates.
 const (
-	CLIVersion = "1.4.25"
-	BuildHash  = "277a7fe7b7a0138f86e86ee242b96cdde25dfe2b"
+	CLIVersion = "1.5.1"
+	BuildHash  = "68cc97be4d989546b472826b5a759532043a0d9f"
 )
 
 // UserAgent returns the official Muse build identity for the current platform:

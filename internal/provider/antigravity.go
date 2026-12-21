@@ -48,11 +48,11 @@ const agConsumerProject = "aicode-consumers"
 
 const (
 	// defaultAGCLIVersion and defaultAGChangelist are the pair the installed
-	// Antigravity CLI reports (agy 1.5.15, read from its own request to a
+	// Antigravity CLI reports (agy 1.6.1, read from its own request to a
 	// local endpoint). The changelist is part of the identity: a version with
 	// the wrong changelist is a client no release ever was.
-	defaultAGCLIVersion = "1.5.15"
-	defaultAGChangelist = "1027820220"
+	defaultAGCLIVersion = "1.6.1"
+	defaultAGChangelist = "1048171266"
 	agMaxOutputToken    = 65536
 )
 
@@ -126,6 +126,11 @@ func gemini4Family(model string) string {
 	id := strings.TrimPrefix(model, "antigravity-")
 	rest, ok := strings.CutPrefix(id, "gemini-4-")
 	if !ok {
+		// Helium is the one family whose wire ids carry no "4-": the CLI
+		// lists gemini-helium-low/medium/high/xhigh.
+		if id == "gemini-helium" || strings.HasPrefix(id, "gemini-helium-") {
+			return "helium"
+		}
 		return ""
 	}
 	family := strings.SplitN(rest, "-", 2)[0]
@@ -138,10 +143,19 @@ func gemini4Family(model string) string {
 }
 
 func gemini4Levels(family string) []string {
-	if family == "hydrogen" || family == "neon" {
+	if family == "hydrogen" || family == "neon" || family == "helium" {
 		return []string{"low", "medium", "high", "xhigh"}
 	}
 	return []string{"low", "medium", "high"}
+}
+
+// gemini4Base is the wire prefix of a family. Helium is the exception: every
+// other family is gemini-4-<family>, while Helium is bare gemini-helium.
+func gemini4Base(family string) string {
+	if family == "helium" {
+		return "gemini-helium"
+	}
+	return "gemini-4-" + family
 }
 
 // agSuffixLevels are the thinking levels the Antigravity backend offers as a
@@ -196,12 +210,12 @@ func gemini4WireModel(model, effort string) string {
 		return agSuffixedWireModel(model, effort)
 	}
 	levels := gemini4Levels(family)
-	base := "gemini-4-" + family
+	base := gemini4Base(family)
 	if effort == "" {
 		if suffix, ok := strings.CutPrefix(id, base+"-"); ok && containsString(levels, suffix) {
 			return id
 		}
-		if family == "hydrogen" {
+		if family == "hydrogen" || family == "helium" {
 			return base + "-high"
 		}
 		return base + "-medium"
@@ -239,7 +253,7 @@ func gemini4BareModel(wireModel string) string {
 	if family == "" {
 		return ""
 	}
-	bare := "gemini-4-" + family
+	bare := gemini4Base(family)
 	if bare == wireModel {
 		return ""
 	}

@@ -63,7 +63,8 @@ func codexQuotaUserAgent() string {
 // codexClientMetadata is the client_metadata object of the request body: the
 // session, thread and turn ids, the installation, the window and the same JSON
 // the X-Codex-Turn-Metadata header carries. Codex 0.146.0 and 0.174.0 both send
-// it; 0.174.0 adds root_turn_id, which equals the turn id for a root turn.
+// it; 0.174.0 adds root_turn_id, which equals the turn id for a root turn, and
+// 0.179.0 still sends the same set.
 func codexClientMetadata(session, turn, turnMetadata string) map[string]string {
 	return map[string]string{
 		"session_id":              session,

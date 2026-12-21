@@ -518,7 +518,7 @@ The non-secret settings live in `~/.termixgo/config.json`. Every key is optional
   "speechModel": "openai:gpt-4o-mini-tts",
   "modelOverrides": {},
   "modelPricing": { "my-model": { "inputPerMillion": 3.0, "outputPerMillion": 9.0 } },
-  "subagentModels": { "code-review": "antigravity-gemini-3.8-flash" },
+  "subagentModels": { "code-review": "antigravity-gemini-helium" },
   "subagentFallbacks": ["deepseek-v4-pro", "qwen-token-plan/qwen3.8-flash", "stepfun-plan/step-3.7-flash"],
   "trustedFolders": [],
   "alwaysAllowedTools": [],
@@ -772,7 +772,7 @@ Then pick a model:
 termixgo model xai-oauth/grok-4.7-oauth
 termixgo model openai-codex/codex-gpt-5.5
 termixgo model claude-oauth/claude-oauth-sonnet-5
-termixgo model antigravity/antigravity-gemini-3.8-flash
+termixgo model antigravity/antigravity-gemini-helium
 termixgo model github-copilot/copilot-gpt-5.4
 termixgo model muse/muse-spark-1.3
 ```
@@ -789,7 +789,7 @@ A full login on a machine with a browser, then pick a model and start:
 termixgo login antigravity                    # opens the Google consent page
 termixgo model antigravity/antigravity-gemini-4-neon
 termixgo model antigravity/antigravity-gemini-4-hydrogen
-termixgo model antigravity/antigravity-gemini-3.8-flash
+termixgo model antigravity/antigravity-gemini-helium
 termixgo
 ```
 
@@ -808,7 +808,7 @@ at run time, and a build without the stamp asks for the pair once and stores it
 in the secret file.
 
 Antigravity keys models by an upstream id that carries the thinking tier, for
-example `gemini-3.8-flash-medium`. The catalogue maps a readable local id onto
+example `gemini-4-neon-high`. The catalogue maps a readable local id onto
 it, so choose the model from `/model` or `termixgo models` rather than typing a
 wire id by hand.
 

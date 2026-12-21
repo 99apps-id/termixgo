@@ -25,9 +25,12 @@ type activityCard struct {
 
 func (c *activityCard) add(tool, line string, running, completed bool) {
 	line = strings.Join(strings.Fields(line), " ")
+	if line == "" {
+		return
+	}
 	if len(line) > activityRowLimit {
 		end := activityRowLimit - len("...")
-		for !utf8.RuneStart(line[end]) {
+		for end > 0 && !utf8.RuneStart(line[end]) {
 			end--
 		}
 		line = line[:end] + "..."
@@ -83,6 +86,15 @@ func renderActivity(status, answer string) (plain, rendered string) {
 	return status + "\n\n" + answer, escapeHTML(status) + "\n\n" + markdownToTelegramHTML(answer)
 }
 
+func (b *Bot) sendActivity(ctx context.Context, chatID int64, status, answer string) (Message, error) {
+	plain, rendered := renderActivity(status, answer)
+	msg, err := b.client.sendMessage(ctx, chatID, rendered, nil, "HTML")
+	if isParseError(err) {
+		return b.client.SendMessage(ctx, chatID, plain, nil)
+	}
+	return msg, err
+}
+
 func (b *Bot) editActivity(ctx context.Context, chatID, messageID int64, status, answer string) error {
 	plain, rendered := renderActivity(status, answer)
 	err := b.client.editMessage(ctx, chatID, messageID, rendered, nil, "HTML")
@@ -93,11 +105,33 @@ func (b *Bot) editActivity(ctx context.Context, chatID, messageID int64, status,
 }
 
 func (b *Bot) finishActivity(ctx context.Context, chatID, messageID int64, status, answer string) {
+	limit := activityAnswerLimit(status)
 	if messageID == 0 {
+		if status == "" {
+			b.replyMarkdown(ctx, chatID, answer)
+			return
+		}
+		if limit < 256 {
+			_, _ = b.sendActivity(ctx, chatID, status, "")
+			b.replyMarkdown(ctx, chatID, answer)
+			return
+		}
+		first, rest := nextChunk(answer, limit)
+		if _, err := b.sendActivity(ctx, chatID, status, first); err != nil {
+			b.replyMarkdown(ctx, chatID, answer)
+			return
+		}
+		if rest != "" {
+			b.replyMarkdown(ctx, chatID, rest)
+		}
+		return
+	}
+	if status != "" && limit < 256 {
+		_ = b.editActivity(ctx, chatID, messageID, status, "")
 		b.replyMarkdown(ctx, chatID, answer)
 		return
 	}
-	first, rest := nextChunk(answer, activityAnswerLimit(status))
+	first, rest := nextChunk(answer, limit)
 	if err := b.editActivity(ctx, chatID, messageID, status, first); err != nil {
 		b.replyMarkdown(ctx, chatID, answer)
 		return

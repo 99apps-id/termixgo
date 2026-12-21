@@ -943,8 +943,9 @@ func TestParseTextToolCallsAcceptsMuseDialects(t *testing.T) {
 	}
 }
 
-// TestMuseNamespaceSchemasArePermissive pins the parity rule: inner schemas
-// carry no required/additionalProperties block, so a CLI-dialect argument
+// TestMuseNamespaceSchemasArePermissive pins the parity rule captured from
+// Muse Code 1.5.1: inner schemas drop required but keep
+// additionalProperties under strict:false, so a CLI-dialect argument
 // (cmd, workdir) reaches the tolerant executor instead of a backend refusal.
 func TestMuseNamespaceSchemasArePermissive(t *testing.T) {
 	payload := (&museClient{}).payload(ChatRequest{
@@ -966,8 +967,11 @@ func TestMuseNamespaceSchemasArePermissive(t *testing.T) {
 	if _, present := parameters["required"]; present {
 		t.Errorf("inner schema keeps required, backend would reject dialect args: %v", parameters)
 	}
-	if _, present := parameters["additionalProperties"]; present {
-		t.Errorf("inner schema keeps additionalProperties, backend would reject dialect args: %v", parameters)
+	if strict, present := inner[0]["strict"]; !present || strict != false {
+		t.Errorf("inner tool strict = %v, want false as the 1.5.1 client sends", inner[0]["strict"])
+	}
+	if _, present := parameters["additionalProperties"]; !present {
+		t.Errorf("inner schema drops additionalProperties, want the 1.5.1 shape: %v", parameters)
 	}
 }
 

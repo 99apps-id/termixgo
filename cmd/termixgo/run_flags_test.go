@@ -117,6 +117,45 @@ func TestRunRefusesAnUnknownEffortAndAgent(t *testing.T) {
 	}
 }
 
+// --deny-tools removes the named tools from the request, and --allow-tools
+// keeps only the named ones. The lists apply to the run alone: the saved
+// config is untouched.
+func TestRunToolListsNarrowTheRegistry(t *testing.T) {
+	withState(t)
+	endpoint := newRecordingEndpoint(t)
+
+	if err := runWith(t, "--deny-tools", "run_command", "list the files"); err != nil {
+		t.Fatal(err)
+	}
+	requests := endpoint.requests()
+	if len(requests) == 0 {
+		t.Fatal("a run sent no request")
+	}
+	// The prompt text itself names run_command, so the check targets the
+	// tool schemas, not the prose.
+	if strings.Contains(requests[0], `"name":"run_command"`) {
+		t.Errorf("a denied tool reached the request schemas")
+	}
+
+	if err := runWith(t, "--allow-tools", "read_file", "list the files"); err != nil {
+		t.Fatal(err)
+	}
+	requests = endpoint.requests()
+	last := requests[len(requests)-1]
+	if !strings.Contains(last, `"name":"read_file"`) {
+		t.Errorf("an allowed tool is missing from the request schemas")
+	}
+	if strings.Contains(last, `"name":"run_command"`) {
+		t.Errorf("a non-allowed tool reached the request schemas")
+	}
+
+	// An allow list that matches nothing is refused before any request,
+	// instead of sending a turn the model cannot act on.
+	if err := runWith(t, "--allow-tools", "no_such_tool", "list the files"); err == nil {
+		t.Errorf("an allow list with no match must fail")
+	}
+}
+
 // --title keeps the run as a named session and -c adds the next run to it.
 func TestRunTitleAndContinueKeepOneConversation(t *testing.T) {
 	home := withState(t)

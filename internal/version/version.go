@@ -19,9 +19,10 @@ var Commit = ""
 // BuildDate is the link date, stamped by a release build when available.
 var BuildDate = ""
 
-// UserAgent identifies Termixgo to providers and to the Telegram API. It is
-// initialised after the linker has set Version, so a stamped build reports the
-// real version here too.
+// UserAgent is the Termixgo identity for surfaces that name the program
+// itself. Provider and channel requests never send it: each one presents
+// that vendor's own client instead. It is initialised after the linker has
+// set Version, so a stamped build reports the real version here too.
 var UserAgent = Name + "/" + Version
 
 // Full reports the version with the revision and date when a release build

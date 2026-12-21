@@ -347,6 +347,27 @@ func (t *stubTool) Run(_ context.Context, _ *Env, _ map[string]any) (Result, err
 	return Result{Output: "stub"}, nil
 }
 
+func TestRegistryOnlyKeepsTheNamedTools(t *testing.T) {
+	base := NewRegistry(&readFileTool{}, &stubTool{name: "run_command"})
+	only := base.Only("read_file")
+	if got := only.Tools(); len(got) != 1 || got[0].Name() != "read_file" {
+		t.Fatalf("Only(read_file) kept %v, want just read_file", got)
+	}
+	// An alias keeps the tool it points at.
+	if got := base.Only("cat"); len(got.Tools()) != 1 {
+		t.Fatalf("Only(cat) kept %d tools, want read_file through its alias", len(got.Tools()))
+	}
+	// Unknown names match nothing rather than failing the run.
+	if got := base.Only("nope"); len(got.Tools()) != 0 {
+		t.Fatalf("Only(nope) kept %d tools, want none", len(got.Tools()))
+	}
+	// An empty list keeps nothing, so the caller can tell a typo apart
+	// from a run that simply named no filter.
+	if got := base.Only(); len(got.Tools()) != 0 {
+		t.Fatalf("Only() kept %d tools, want none", len(got.Tools()))
+	}
+}
+
 func TestRegistryWithSkipsNameAndAliasCollisions(t *testing.T) {
 	base := NewRegistry(&readFileTool{})
 

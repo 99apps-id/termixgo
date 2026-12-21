@@ -13,7 +13,7 @@ import (
 )
 
 // TestAntigravityRequestMatchesTheCLI pins what the client sends to Google
-// against the request the installed agy 1.5.15 was captured sending: the same
+// against the request the installed agy 1.6.1 was captured sending: the same
 // header set, the same envelope fields and the same thinking spelling. A
 // header or field the CLI does not send is the kind of difference that gets an
 // account limited, so the absences are asserted as firmly as the presences.

@@ -326,7 +326,7 @@ func TestFable52Support(t *testing.T) {
 	}
 
 	// Test default version and environment override
-	if v := resolveClaudeCLIVersion(); v != "2.1.336" {
+	if v := resolveClaudeCLIVersion(); v != "2.1.352" {
 		t.Errorf("resolveClaudeCLIVersion() = %q, want '2.1.336'", v)
 	}
 	t.Setenv("ODON_CLAUDE_CLI_VERSION", "2.1.300")

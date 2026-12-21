@@ -484,8 +484,8 @@ internal/ui         Bubble Tea model, renderer, setup wizard, plain fallback
   carrying the old `muse-code/1.0.2` identity answers plain chat but returns
   403 `client_attestation_denied` (or silence on tools) for a native tools
   field. The Muse client therefore sends the installed CLI's identity
-  (verified against CLI 1.4.24 by capturing its request to a local endpoint):
-  the `muse-build/1.4.24 (non-interactive; <os>-<arch>)` user agent, the
+  (verified against CLI 1.5.1 by capturing its request to a local endpoint):
+  the `muse-build/1.5.1 (non-interactive; <os>-<arch>; build <id>)` user agent, the
   `x-client-id: tbh:exec` and `x-tbh-*` session headers, and its tools as one
   `muse` namespace tool with no `tool_choice`. With that identity a
   subscription login executes native tool calls. If a refusal still arrives,
@@ -503,7 +503,7 @@ internal/ui         Bubble Tea model, renderer, setup wizard, plain fallback
   suppressed for that code for the same reason.
 - A vendor client presents the vendor's own CLI, field for field, and the source of
   truth is a capture of the installed CLI's request to a local endpoint, not memory.
-  Antigravity sends what agy 1.5.15 sends: the
+  Antigravity sends what agy 1.6.1 sends: the
   `antigravity/cli/<v> (aidev_client; os_type=; arch=; cl=; auth_method=consumer)`
   User-Agent, an account call of only `{"metadata":{"ideType":"ANTIGRAVITY"}}`,
   `requestType: agent`, the `labels` block, upper-case function schema types and
@@ -642,9 +642,15 @@ internal/ui         Bubble Tea model, renderer, setup wizard, plain fallback
   numbers and private IDs (`@lid`) are separate identities. If an inbound
   LID has no alternate number or stored mapping, the bot asks WhatsApp for
   the LIDs of configured admin numbers and compares the verified result.
-- Chat answers are final text only. A WhatsApp chat sees a typing presence and
-  then one answer, never a tool line, a path or a raw error; every answer is
-  redacted for token shapes and stored secret values before it is sent.
+- Chat answers are final text only. A WhatsApp operator chat sees a typing
+  presence, one progress message edited in place with the turn's tool lines
+  (the same lines the terminal and Telegram show), and then one answer with
+  no raw error; a guest chat sees typing and the answer only, never a tool
+  line. Every answer is redacted for token shapes and stored secret values
+  before it is sent. No provider or channel request ever carries a Termixgo
+  User-Agent: LLM providers receive their own client's identity
+  (`providerUserAgent`, or a captured CLI identity where one exists), and
+  Telegram receives a generic Telegram bot client identity.
   In-chat approvals let an operator answer mutating tool gates directly in the
   conversation (replying y/s/a/n over WhatsApp, or inline buttons over
   Telegram), and an "always" answer persists the tool grant across turns.

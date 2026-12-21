@@ -58,7 +58,6 @@ func (c *openAIClient) Stream(ctx context.Context, req ChatRequest, emit func(St
 	if key != "" {
 		headers["Authorization"] = "Bearer " + key
 	}
-	extraHeaders(headers, c.info.ID)
 
 	return c.streamWithURL(ctx, c.baseURL+"/chat/completions", headers, payload, emit)
 }
@@ -467,14 +466,6 @@ func nullable(text string) any {
 		return nil
 	}
 	return text
-}
-
-// extraHeaders adds provider-specific headers that change routing or billing.
-func extraHeaders(headers map[string]string, providerID string) {
-	if providerID == "openrouter" {
-		headers["HTTP-Referer"] = "https://github.com/99apps-id/termixgo"
-		headers["X-Title"] = "Termixgo"
-	}
 }
 
 // thinkTagFilter parses inline <think>...</think> tags emitted inside content

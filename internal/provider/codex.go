@@ -11,10 +11,11 @@ import (
 
 // codexCLIVersion is the Codex CLI release whose identity the ChatGPT backend
 // expects. It gates access to the newer models, so it is sent in both the
-// User-Agent and the version header. 0.174.0 is the latest published @openai/codex;
-// its requests were captured on a local endpoint and carry the same body
-// fields and header set as 0.146.0 apart from the version-bearing values.
-const codexCLIVersion = "0.174.0"
+// User-Agent and the version header. 0.179.0 is the latest published @openai/codex
+// (17 December 2026); the installed CLI's exec request was captured on a local
+// endpoint and carries the same body fields and header set as 0.174.0 apart
+// from the version-bearing values and the exec-mode originator.
+const codexCLIVersion = "0.179.0"
 
 // codexClient speaks the Responses API served by the ChatGPT backend for a
 // Codex login. It is not chat-completions: the request carries input items and

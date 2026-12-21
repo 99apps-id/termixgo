@@ -53,6 +53,7 @@ func ListCompatibleModels(ctx context.Context, baseURL, key string) ([]string, e
 	if strings.TrimSpace(key) != "" {
 		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(key))
 	}
+	request.Header.Set("User-Agent", openAISDKUserAgent)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %v", base, err)

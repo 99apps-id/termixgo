@@ -449,6 +449,32 @@ func (r *Registry) Without(names ...string) *Registry {
 	return NewRegistry(kept...)
 }
 
+// Only returns a new registry holding just the named tools. Aliases count:
+// naming an alias keeps the tool it points at. It is how a one-shot run
+// narrows the model to the tools the operator listed on the command line.
+func (r *Registry) Only(names ...string) *Registry {
+	keep := make(map[string]bool, len(names))
+	for _, name := range names {
+		if trimmed := strings.ToLower(strings.TrimSpace(name)); trimmed != "" {
+			keep[trimmed] = true
+		}
+	}
+	kept := make([]Tool, 0, len(r.tools))
+	for _, tool := range r.tools {
+		if keep[strings.ToLower(tool.Name())] {
+			kept = append(kept, tool)
+			continue
+		}
+		for _, alias := range tool.Aliases() {
+			if keep[strings.ToLower(alias)] {
+				kept = append(kept, tool)
+				break
+			}
+		}
+	}
+	return NewRegistry(kept...)
+}
+
 // WithoutPrefix drops every tool whose name starts with prefix. It is how the
 // guest registry loses all mcp_ tools without naming each server's tools.
 func (r *Registry) WithoutPrefix(prefix string) *Registry {

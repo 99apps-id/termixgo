@@ -65,35 +65,32 @@ var contextWindows = map[string]int{
 	"gpt-5.3-codex": 400000,
 
 	// Anthropic: everything current is 1M.
-	"claude-fable-5-2":                  1000000,
-	"claude-fable-5.2":                  1000000,
-	"claude-fable-5-1":                  1000000,
-	"claude-fable-5":                    1000000,
-	"claude-opus-5-5":                   1000000,
-	"claude-opus-5":                     1000000,
-	"claude-sonnet-5":                   1000000,
-	"claude-sonnet-4-6":                 1000000,
-	"claude-haiku-4-5":                  200000,
-	"claude-oauth-haiku-5-5":            200000,
-	"claude-oauth-opus-5-5":             1000000,
-	"claude-oauth-opus-5":               1000000,
-	"claude-oauth-fable-5-2":            1000000,
-	"claude-oauth-fable-5.2":            1000000,
-	"claude-oauth-fable-5-1":            1000000,
-	"claude-oauth-fable-5":              1000000,
-	"claude-oauth-sonnet-5-5":           1000000,
-	"claude-oauth-sonnet-5":             1000000,
-	"claude-oauth-haiku-4-5":            200000,
-	"antigravity-gemini-4-hydrogen":     1048576,
-	"antigravity-gemini-4-argon":        1048576,
-	"antigravity-gemini-4-carbon":       1048576,
-	"antigravity-gemini-4-neon":         1048576,
-	"antigravity-gemini-3.8-flash":      1048576,
-	"antigravity-gemini-3.8-flash-high": 1048576,
-	"antigravity-gemini-3.5-flash":      1048576,
-	"antigravity-gemini-pro":            1048576,
-	"antigravity-claude-opus-5-5":       1000000,
-	"antigravity-claude-sonnet-5-5":     1000000,
+	"claude-fable-5-2":              1000000,
+	"claude-fable-5.2":              1000000,
+	"claude-fable-5-1":              1000000,
+	"claude-fable-5":                1000000,
+	"claude-opus-5-5":               1000000,
+	"claude-opus-5":                 1000000,
+	"claude-sonnet-5":               1000000,
+	"claude-sonnet-4-6":             1000000,
+	"claude-haiku-4-5":              200000,
+	"claude-oauth-haiku-5-5":        200000,
+	"claude-oauth-opus-5-5":         1000000,
+	"claude-oauth-opus-5":           1000000,
+	"claude-oauth-fable-5-2":        1000000,
+	"claude-oauth-fable-5.2":        1000000,
+	"claude-oauth-fable-5-1":        1000000,
+	"claude-oauth-fable-5":          1000000,
+	"claude-oauth-sonnet-5-5":       1000000,
+	"claude-oauth-sonnet-5":         1000000,
+	"claude-oauth-haiku-4-5":        200000,
+	"antigravity-gemini-4-hydrogen": 1048576,
+	"antigravity-gemini-4-argon":    1048576,
+	"antigravity-gemini-4-carbon":   1048576,
+	"antigravity-gemini-4-neon":     1048576,
+	"antigravity-gemini-helium":     1048576,
+	"antigravity-claude-opus-5-5":   1000000,
+	"antigravity-claude-sonnet-5-5": 1000000,
 
 	// Google: the Flash and Pro lines are all around 1M.
 	"gemini-3.1-pro-preview": 1048576,
@@ -179,11 +176,9 @@ var contextWindows = map[string]int{
 
 	// Chinese vendors.
 	"step-3.7-flash": 262144,
-	"step-3.5-flash": 262144,
 
 	// The same StepFun models served through the plan endpoint.
 	"stepfun-plan/step-3.7-flash": 262144,
-	"stepfun-plan/step-3.5-flash": 262144,
 	"stepfun-plan/step-5-preview": 262144,
 
 	"kimi-k3":        1048576,
@@ -195,24 +190,19 @@ var contextWindows = map[string]int{
 
 	"glm-5.3":       1310720,
 	"glm-5.3-flash": 1310720,
-	"glm-4.7":       204800,
 
 	"qwen3.8-max": 1000000,
 	"qwen3.8-27b": 1000000,
-	"qwen3.7-max": 1000000,
 
 	// The models served through the Qwen Cloud token plan endpoint.
 	"qwen-token-plan/qwen3.8-max":            1000000,
 	"qwen-token-plan/qwen3.8-27b":            1000000,
-	"qwen-token-plan/qwen3.7-max":            1000000,
 	"qwen-token-plan/qwen3.8-flash":          1000000,
-	"qwen-token-plan/qwen3.6-flash":          1000000,
 	"qwen-token-plan/deepseek-v4.1-flash":    1048576,
 	"qwen-token-plan/deepseek-v4-pro-0813":   1048576,
 	"qwen-token-plan/deepseek-v4-pro":        1048576,
 	"qwen-token-plan/deepseek-v4-flash-0731": 1048576,
 	"qwen-token-plan/glm-5.3":                1310720,
-	"qwen-token-plan/glm-5.2":                1310720,
 
 	"ernie-4.5-300b-a47b":   131072,
 	"doubao-seed-2-1-pro":   262144,
@@ -540,15 +530,19 @@ func Models() []Model {
 		// Code backend under an Antigravity login.
 		// The Cloud Code backend keys models by an upstream id that differs
 		// from the catalogue id. The tier lives in the model name itself
-		// (gemini-3.8-flash-medium); 9router's "(medium)" preset is stripped
-		// before the request and sent as thinkingConfig, so it must not be part
-		// of the id. A wrong id returns 404 "check the model id and base URL".
+		// (gemini-4-neon-high); the "(medium)" preset some references show is
+		// stripped before the request and sent as thinkingConfig, so it must not
+		// be part of the id. A wrong id returns 404 "check the model id and base
+		// URL". The list follows `agy models` on the installed CLI: the 3.8
+		// Flash generation is gone from it, and Helium is the new default
+		// family (its wire ids carry no "4-", unlike the others).
 		{ID: "antigravity-gemini-4-neon", Provider: "antigravity", Label: "Gemini 4 Neon (Antigravity)", APIID: "gemini-4-neon-high", Description: "Newest Gemini 4 tier: low, medium, high and xhigh thinking.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "antigravity-gemini-4-hydrogen", Provider: "antigravity", Label: "Gemini 4 Hydrogen (Antigravity)", APIID: "gemini-4-hydrogen-high", Description: "Fast agentic Gemini 4 on every Antigravity plan.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "antigravity-gemini-4-argon", Provider: "antigravity", Label: "Gemini 4 Argon (Antigravity)", APIID: "gemini-4-argon-medium", Description: "Gemini 4 flagship for Pro, Ultra and Enterprise plans.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "antigravity-gemini-4-carbon", Provider: "antigravity", Label: "Gemini 4 Carbon (Antigravity)", APIID: "gemini-4-carbon-medium", Description: "Top Gemini 4 tier; Google AI Ultra and Enterprise only.", Tags: []string{"reasoning", "tools", "coding"}},
-		{ID: "antigravity-gemini-3.8-flash", Provider: "antigravity", Label: "Gemini 3.8 Flash (Antigravity)", APIID: "gemini-3.8-flash-medium", Description: "Fast Gemini through an Antigravity login.", Tags: []string{"fast", "tools", "coding"}},
-		{ID: "antigravity-gemini-3.8-flash-high", Provider: "antigravity", Label: "Gemini 3.8 Flash High (Antigravity)", APIID: "gemini-3.8-flash-high", Description: "Deep thinking Gemini Flash through an Antigravity login.", Tags: []string{"reasoning", "tools", "coding"}},
+		{ID: "antigravity-gemini-helium", Provider: "antigravity", Label: "Gemini Helium (Antigravity)", APIID: "gemini-helium-high", Description: "Newest Gemini model through an Antigravity login.", Tags: []string{"reasoning", "tools", "coding"}},
+		{ID: "antigravity-gemini-orchestrator-neon", Provider: "antigravity", Label: "Gemini Orchestrator Neon (Antigravity)", APIID: "gemini-pro-orchestrator-neon", Description: "Routing and planning model for agentic runs.", Tags: []string{"reasoning", "coding"}},
+		{ID: "antigravity-gemini-orchestrator", Provider: "antigravity", Label: "Gemini Orchestrator (Antigravity)", APIID: "gemini-pro-orchestrator", Description: "Routing and planning model for agentic runs.", Tags: []string{"reasoning", "coding"}},
 		{ID: "antigravity-claude-opus-5-5", Provider: "antigravity", Label: "Claude Opus 5.5 (Antigravity)", APIID: "claude-opus-5-5-medium", Description: "Flagship Claude through an Antigravity login.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "antigravity-claude-sonnet-5-5", Provider: "antigravity", Label: "Claude Sonnet 5.5 (Antigravity)", APIID: "claude-sonnet-5-5-medium", Description: "Balanced Claude through an Antigravity login.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "claude-opus-5", Provider: "anthropic", Label: "Claude Opus 5", Description: "Previous flagship, still available.", Tags: []string{"reasoning", "tools"}},
@@ -576,15 +570,14 @@ func Models() []Model {
 		{ID: "deepseek-v4.1-flash", Provider: "deepseek", Label: "DeepSeek V4.1 Flash", APIID: "deepseek-flash", Description: "Sparse MoE, cheap and fast.", Tags: []string{"fast", "tools", "coding"}},
 		{ID: "deepseek-v4-flash", Provider: "deepseek", Label: "DeepSeek V4 Flash", Description: "Cheapest DeepSeek tier.", Tags: []string{"fast", "coding"}},
 
-		// StepFun. Three point seven Flash is the current efficient model.
+		// StepFun. Three point seven Flash is the current efficient model;
+		// the retired 3.5 Flash is not offered (it stays usable by id).
 		{ID: "step-3.7-flash", Provider: "stepfun", Label: "Step 3.7 Flash", Description: "Multimodal MoE for agentic coding.", Tags: []string{"tools", "vision", "coding"}},
-		{ID: "step-3.5-flash", Provider: "stepfun", Label: "Step 3.5 Flash", Description: "Previous efficient generation.", Tags: []string{"fast", "tools"}},
 
 		// StepFun Plan. The same models through the plan endpoint, so the plan
 		// is a provider of its own rather than a hand-configured custom
 		// endpoint. The host prefix keeps the id unique.
 		{ID: "stepfun-plan/step-3.7-flash", Provider: "stepfun-plan", Label: "Step 3.7 Flash (Plan)", APIID: "step-3.7-flash", Description: "Step 3.7 Flash on the StepFun plan endpoint.", Tags: []string{"tools", "coding"}},
-		{ID: "stepfun-plan/step-3.5-flash", Provider: "stepfun-plan", Label: "Step 3.5 Flash (Plan)", APIID: "step-3.5-flash", Description: "Step 3.5 Flash on the StepFun plan endpoint.", Tags: []string{"fast", "tools"}},
 		{ID: "stepfun-plan/step-5-preview", Provider: "stepfun-plan", Label: "Step 5 Preview (Plan)", APIID: "step-5-preview", Description: "Step 5 Preview on the StepFun plan endpoint.", Tags: []string{"tools", "coding"}},
 
 		// Moonshot. K3 is the open-weight flagship.
@@ -596,30 +589,26 @@ func Models() []Model {
 		{ID: "minimax-m3", Provider: "minimax", Label: "MiniMax M3", Description: "Multimodal, long-horizon agentic work.", Tags: []string{"tools", "vision", "coding"}},
 		{ID: "minimax-m2.7", Provider: "minimax", Label: "MiniMax M2.7", Description: "Compact agentic model.", Tags: []string{"tools", "fast"}},
 
-		// Zhipu. Flash keeps a 1.3M window at a low price.
+		// Zhipu. Flash keeps a 1.3M window at a low price. The retired
+		// GLM 4.7 is not offered (it stays usable by id).
 		{ID: "glm-5.3", Provider: "zhipu", Label: "GLM 5.3", Description: "Long-horizon software engineering.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "glm-5.3-flash", Provider: "zhipu", Label: "GLM 5.3 Flash", Description: "Efficient coding with a very large window.", Tags: []string{"fast", "tools", "coding"}},
-		{ID: "glm-4.7", Provider: "zhipu", Label: "GLM 4.7", Description: "Previous generation, cheap.", Tags: []string{"tools"}},
 
-		// Alibaba Qwen.
+		// Alibaba Qwen. The retired 3.7 Max is not offered (usable by id).
 		{ID: "qwen3.8-max", Provider: "qwen", Label: "Qwen3.8 Max", Description: "Flagship MoE, text image and video.", Tags: []string{"reasoning", "tools", "vision"}},
 		{ID: "qwen3.8-27b", Provider: "qwen", Label: "Qwen3.8 27B", Description: "Open-weight dense vision-language model.", Tags: []string{"tools", "vision"}},
-		{ID: "qwen3.7-max", Provider: "qwen", Label: "Qwen3.7 Max", Description: "Previous flagship.", Tags: []string{"tools"}},
 
 		// Qwen Cloud Token Plan. The plan bundles Qwen, DeepSeek and GLM
 		// models behind one endpoint, so each entry carries the host prefix and
 		// the wire id the plan expects.
 		{ID: "qwen-token-plan/qwen3.8-max", Provider: "qwen-token-plan", Label: "Qwen3.8 Max (Token Plan)", APIID: "qwen3.8-max", Description: "Qwen3.8 Max on the Qwen Cloud token plan.", Tags: []string{"reasoning", "tools", "vision"}},
 		{ID: "qwen-token-plan/qwen3.8-27b", Provider: "qwen-token-plan", Label: "Qwen3.8 27B (Token Plan)", APIID: "qwen3.8-27b", Description: "Qwen3.8 27B on the Qwen Cloud token plan.", Tags: []string{"tools", "vision"}},
-		{ID: "qwen-token-plan/qwen3.7-max", Provider: "qwen-token-plan", Label: "Qwen3.7 Max (Token Plan)", APIID: "qwen3.7-max", Description: "Qwen3.7 Max on the Qwen Cloud token plan.", Tags: []string{"tools"}},
 		{ID: "qwen-token-plan/qwen3.8-flash", Provider: "qwen-token-plan", Label: "Qwen3.8 Flash (Token Plan)", APIID: "qwen3.8-flash", Description: "Fast Qwen3.8 tier on the Qwen Cloud token plan.", Tags: []string{"fast", "tools", "coding"}},
-		{ID: "qwen-token-plan/qwen3.6-flash", Provider: "qwen-token-plan", Label: "Qwen3.6 Flash (Token Plan)", APIID: "qwen3.6-flash", Description: "Efficient Qwen3.6 tier on the Qwen Cloud token plan.", Tags: []string{"fast", "tools"}},
 		{ID: "qwen-token-plan/deepseek-v4.1-flash", Provider: "qwen-token-plan", Label: "DeepSeek V4.1 Flash (Token Plan)", APIID: "deepseek-v4.1-flash", Description: "Sparse MoE on the Qwen Cloud token plan.", Tags: []string{"fast", "tools", "coding"}},
 		{ID: "qwen-token-plan/deepseek-v4-pro-0813", Provider: "qwen-token-plan", Label: "DeepSeek V4 Pro 0813 (Token Plan)", APIID: "deepseek-v4-pro-0813", Description: "Pinned DeepSeek V4 Pro build on the Qwen Cloud token plan.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "qwen-token-plan/deepseek-v4-pro", Provider: "qwen-token-plan", Label: "DeepSeek V4 Pro (Token Plan)", APIID: "deepseek-v4-pro", Description: "DeepSeek V4 Pro on the Qwen Cloud token plan.", Tags: []string{"reasoning", "tools", "coding"}},
 		{ID: "qwen-token-plan/deepseek-v4-flash-0731", Provider: "qwen-token-plan", Label: "DeepSeek V4 Flash 0731 (Token Plan)", APIID: "deepseek-v4-flash-0731", Description: "Pinned DeepSeek V4 Flash build on the Qwen Cloud token plan.", Tags: []string{"fast", "coding"}},
 		{ID: "qwen-token-plan/glm-5.3", Provider: "qwen-token-plan", Label: "GLM 5.3 (Token Plan)", APIID: "glm-5.3", Description: "Zhipu GLM 5.3 on the Qwen Cloud token plan.", Tags: []string{"reasoning", "tools", "coding"}},
-		{ID: "qwen-token-plan/glm-5.2", Provider: "qwen-token-plan", Label: "GLM 5.2 (Token Plan)", APIID: "glm-5.2", Description: "Zhipu GLM 5.2 on the Qwen Cloud token plan.", Tags: []string{"tools", "coding"}},
 
 		// Mistral. Large 3 and Devstral are the ones that matter here.
 		{ID: "mistral-large-2512", Provider: "mistral", Label: "Mistral Large 3", Description: "Most capable Mistral.", Tags: []string{"tools", "coding"}},

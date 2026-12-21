@@ -29,7 +29,7 @@ const codexCompletedStream = "data: {\"type\":\"response.completed\",\"response\
 // TestCodexClientMetadataMirrorsTheTurnHeader pins the body field the real
 // client sends beside its headers. Codex 0.146.0 and 0.174.0 were captured
 // sending it with the same ids as the headers, and the turn metadata JSON
-// repeated as one of its values.
+// repeated as one of its values; 0.179.0 sends the same set.
 func TestCodexClientMetadataMirrorsTheTurnHeader(t *testing.T) {
 	var header string
 	var body map[string]any

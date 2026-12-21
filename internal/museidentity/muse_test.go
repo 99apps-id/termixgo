@@ -7,13 +7,13 @@ import (
 )
 
 // TestUserAgentCarriesTheCapturedIdentity pins the shape a real `muse exec`
-// 1.4.25 sent: the version, the mode, the platform and the 40-hex build id.
+// 1.5.1 sent: the version, the mode, the platform and the 40-hex build id.
 func TestUserAgentCarriesTheCapturedIdentity(t *testing.T) {
 	agent := UserAgent()
-	if !strings.HasPrefix(agent, "muse-build/1.4.25 (non-interactive; ") {
-		t.Errorf("User-Agent = %q, want the muse-build 1.4.25 non-interactive identity", agent)
+	if !strings.HasPrefix(agent, "muse-build/1.5.1 (non-interactive; ") {
+		t.Errorf("User-Agent = %q, want the muse-build 1.5.1 non-interactive identity", agent)
 	}
-	if !strings.HasSuffix(agent, "; build 277a7fe7b7a0138f86e86ee242b96cdde25dfe2b)") {
+	if !strings.HasSuffix(agent, "; build 68cc97be4d989546b472826b5a759532043a0d9f)") {
 		t.Errorf("User-Agent = %q, want the captured build id", agent)
 	}
 	if !regexp.MustCompile(`^muse-build/\d+\.\d+\.\d+ \(non-interactive; [a-z]+-[a-z0-9_]+; build [0-9a-f]{40}\)$`).MatchString(agent) {
