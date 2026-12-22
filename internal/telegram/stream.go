@@ -146,10 +146,9 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 				if rest != "" {
 					mu.Unlock()
 					editCtx, cancel := editCtxFor()
-					var firstMsg Message
 					var editErr error
 					if msgID == 0 {
-						firstMsg, editErr = b.sendActivity(editCtx, chatID, status, part)
+						_, editErr = b.sendActivity(editCtx, chatID, status, part)
 					} else {
 						editErr = b.editActivity(editCtx, chatID, msgID, status, part)
 					}
@@ -172,9 +171,6 @@ func (b *Bot) runWithStream(ctx context.Context, chatID int64, run func(context.
 						b.logf("could not finalize stream chunk: %v", editErr)
 						mu.Unlock()
 						return
-					}
-					if msgID == 0 && firstMsg.MessageID != 0 {
-						msgID = firstMsg.MessageID
 					}
 					lastEdit = time.Now()
 					committedChunks++

@@ -2214,10 +2214,7 @@ func nextPlainChunk(text string, limit int) (string, string) {
 		return text[:width], text[width:]
 	}
 	part := text[:cut]
-	rest := text[cut:]
-	if strings.HasPrefix(rest, "\n") {
-		rest = rest[1:]
-	}
+	rest := strings.TrimPrefix(text[cut:], "\n")
 	return part, rest
 }
 
